@@ -10,6 +10,41 @@ from llama_index.core import Document
 logger = logging.getLogger(__name__)
 
 
+def safe_file_name(name: Any, fallback: str = "document") -> str:
+    """Reduce a name that came from a content source to one safe path component.
+
+    Document titles and file names from a repository (Nuxeo titles, CMIS names,
+    Google Drive names, ...) are untrusted: they can hold ``/``, ``\\`` or ``..``.
+    Only the last component is kept, NUL bytes are dropped, and on Windows ``:``
+    (drive letters, alternate data streams) becomes ``_``. An empty result, ``.``
+    or ``..`` becomes ``fallback``.
+    """
+    import os
+    base = str(name or "").replace("\\", "/").rsplit("/", 1)[-1]
+    base = base.replace("\x00", "").strip()
+    if os.name == "nt":
+        base = base.replace(":", "_")
+    if base in ("", ".", ".."):
+        base = fallback
+    return base
+
+
+def safe_temp_path(directory: str, name: Any, fallback: str = "document") -> str:
+    """Return ``directory/<safe_file_name(name)>``, refusing a path outside ``directory``.
+
+    Use this wherever a content source's document name becomes a local file name.
+    Raises ``ValueError`` when the resolved path would leave
+    ``directory`` (for example an existing symlink of that name).
+    """
+    import os
+    local_name = safe_file_name(name, fallback)
+    root = os.path.normcase(os.path.realpath(directory))
+    target = os.path.normcase(os.path.realpath(os.path.join(directory, local_name)))
+    if os.path.dirname(target) != root:
+        raise ValueError(f"Unsafe document name for a local file: {name!r}")
+    return os.path.join(directory, local_name)
+
+
 class BaseDataSource(ABC):
     """Abstract base class for all data sources."""
     

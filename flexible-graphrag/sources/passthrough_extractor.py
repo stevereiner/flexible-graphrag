@@ -141,16 +141,20 @@ class PassthroughExtractor(BaseReader):
                 # Rename it to original name like "space-station.txt"
                 try:
                     import shutil
+                    from .base import safe_file_name, safe_temp_path
                     temp_dir = Path(file_path).parent
-                    new_path = temp_dir / original_file_name
+                    # The name comes from the source (Drive allows "/", "\\" and ".." in names):
+                    # keep one safe path component
+                    safe_name = safe_file_name(original_file_name)
+                    new_path = Path(safe_temp_path(str(temp_dir), safe_name))
                     
                     # If file already exists, append number to avoid collision
                     if new_path.exists():
-                        base_name = Path(original_file_name).stem
-                        extension = Path(original_file_name).suffix
+                        base_name = Path(safe_name).stem
+                        extension = Path(safe_name).suffix
                         counter = 1
                         while new_path.exists():
-                            new_path = temp_dir / f"{base_name}_{counter}{extension}"
+                            new_path = Path(safe_temp_path(str(temp_dir), f"{base_name}_{counter}{extension}"))
                             counter += 1
                     
                     # Rename to good filename for LlamaParse

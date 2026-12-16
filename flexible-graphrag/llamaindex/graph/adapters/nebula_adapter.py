@@ -164,6 +164,95 @@ def _install_dynamic_schema_patch(store) -> None:
     store.structured_query = _patched_sq
 
 
+# --------------------------------------------------------------------------
+# nGQL injection guard
+#
+# Upstream NebulaPropertyGraphStore puts vertex ids and labels into "double
+# quoted" nGQL strings and property keys into `backticks` without escaping.
+# Entity names, labels and property keys come from LLM extraction over
+# document text, so they are untrusted. Rather than rely on nGQL escape rules,
+# the characters that can end those positions (" \ `) and control characters
+# are replaced before the store builds its statements. EntityNode.id already
+# turns " into a space, so the same mapping keeps ids and relation endpoints
+# consistent.
+# --------------------------------------------------------------------------
+
+_NGQL_STR_UNSAFE = _re.compile(r'["\\\x00-\x1f\x7f]')
+# ( ) , too: the dynamic schema patch parses the INSERT column list on them
+_NGQL_KEY_UNSAFE = _re.compile(r'[`"\\(),\x00-\x1f\x7f]')
+
+
+def ngql_str(value: Any) -> str:
+    """Make *value* safe inside a double-quoted nGQL string (vertex id, label)."""
+    return _NGQL_STR_UNSAFE.sub(" ", "" if value is None else str(value))
+
+
+def ngql_key(key: Any) -> str:
+    """Make a property key safe inside a backtick-quoted nGQL identifier."""
+    cleaned = _NGQL_KEY_UNSAFE.sub("_", "" if key is None else str(key)).strip()
+    return cleaned or "prop"
+
+
+def _ngql_props(properties: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    props: Dict[str, Any] = {}
+    for k, v in (properties or {}).items():
+        if k == "triplet_source_id" and isinstance(v, str):
+            v = ngql_str(v)  # interpolated as the MENTIONS edge source vertex id
+        props[ngql_key(k)] = v
+    return props
+
+
+def _safe_node(node):
+    from llama_index.core.graph_stores.types import ChunkNode, EntityNode
+
+    update: Dict[str, Any] = {
+        "label": ngql_str(node.label),
+        "properties": _ngql_props(node.properties),
+    }
+    if isinstance(node, EntityNode):
+        update["name"] = ngql_str(node.name)  # EntityNode.id is derived from name
+    elif isinstance(node, ChunkNode) or "id_" in getattr(type(node), "model_fields", {}):
+        update["id_"] = ngql_str(node.id)
+    else:
+        raise ValueError(f"Unsupported node type for NebulaGraph: {type(node).__name__}")
+    return node.model_copy(update=update)
+
+
+def _install_ngql_injection_guard(store) -> None:
+    """Sanitize ids, labels and property keys before the upstream store sees them."""
+    orig_upsert_nodes = store.upsert_nodes
+    orig_upsert_relations = store.upsert_relations
+    orig_structured_query = store.structured_query
+
+    def upsert_nodes(nodes):
+        return orig_upsert_nodes([_safe_node(n) for n in nodes])
+
+    def upsert_relations(relations):
+        return orig_upsert_relations([
+            r.model_copy(update={
+                "label": ngql_str(r.label),
+                "source_id": ngql_str(r.source_id),
+                "target_id": ngql_str(r.target_id),
+                "properties": _ngql_props(r.properties),
+            })
+            for r in relations
+        ])
+
+    def structured_query(query, param_map=None, **kwargs):
+        # Upstream delete() interpolates ids it read back from the graph into
+        # DELETE VERTEX "<id>" WITH EDGE. Data written before this guard could
+        # hold an id that breaks out of the quotes: refuse it rather than run it.
+        m = _re.fullmatch(r'\s*DELETE VERTEX "(.*)" WITH EDGE;\s*', query or "", _re.S)
+        if m and ngql_str(m.group(1)) != m.group(1):
+            logger.warning("NebulaGraph: refusing DELETE of a vertex id with unsafe characters: %r", m.group(1))
+            return []
+        return orig_structured_query(query, param_map=param_map, **kwargs)
+
+    store.upsert_nodes = upsert_nodes
+    store.upsert_relations = upsert_relations
+    store.structured_query = structured_query
+
+
 class LlamaIndexNebulaAdapter(LlamaIndexPGAdapter):
     """LlamaIndex property graph adapter backed by NebulaGraph.
 
@@ -215,6 +304,7 @@ class LlamaIndexNebulaAdapter(LlamaIndexPGAdapter):
             props_schema=_CUSTOM_PROPS_SCHEMA,
         )
         _install_dynamic_schema_patch(store)
+        _install_ngql_injection_guard(store)
         super().__init__(store)
         logger.info("LlamaIndexNebulaAdapter: space=%s url=%s", space, url)
 

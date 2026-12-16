@@ -7,7 +7,7 @@ import logging
 from llama_index.core import Document
 from cmislib import CmisClient
 
-from .base import BaseDataSource
+from .base import BaseDataSource, safe_file_name, safe_temp_path
 from .filesystem import is_docling_supported
 
 logger = logging.getLogger(__name__)
@@ -416,7 +416,10 @@ class CmisSource(BaseDataSource):
             # Use original filename so it appears correctly in LlamaCloud -- plus the extension
             # from the content type when the name has none (the parser picks by extension: Share
             # wiki pages, blog posts and links have no extension)
-            temp_file_path = os.path.join(temp_dir, filename if '.' in filename else filename + file_ext)
+            # (one safe path component only: non-Alfresco CMIS servers allow "/" and ".." in
+            # names)
+            local_name = safe_file_name(filename)
+            temp_file_path = safe_temp_path(temp_dir, local_name if '.' in local_name else local_name + file_ext)
             temp_file = open(temp_file_path, 'wb')
             
             # Download content

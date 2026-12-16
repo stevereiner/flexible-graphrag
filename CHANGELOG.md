@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2026-12-15]: Safe temp file names for content sources, LlamaIndex Nebula nGQL hardening
+
+### Security
+
+- **Content-source document names could write files outside the download folder.**
+  A Nuxeo title such as `../x` was joined onto the temp folder as is, and
+  the note text or file content was written there. Names from Nuxeo, CMIS, Alfresco and the Google
+  Drive / Box passthrough rename now go through `safe_temp_path()` (sources/base.py): one path
+  component only, no `..`, no NUL, and a path that resolves outside the folder is refused.
+- **nGQL injection on LlamaIndex + NebulaGraph.** The upstream
+  `NebulaPropertyGraphStore` puts entity ids, labels and property keys extracted from documents
+  into nGQL without escaping. The adapter now replaces `"`, `\` and control characters in them
+  (and `` ` ``, `(`, `)`, `,` in property keys) before the store builds its statements, and
+  refuses a `DELETE VERTEX` for a stored id that still holds them. The LangChain Nebula path was not affected.
+- tests/test_injection_fixes_2026_11.py (21 tests).
+
 ## [2026-12-15]: Docker UI containers reach the backend on their own ports in addition to proxy port, upload limit
 
 ### Changed

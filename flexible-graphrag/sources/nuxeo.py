@@ -13,7 +13,7 @@ import time
 
 from llama_index.core import Document
 
-from .base import BaseDataSource
+from .base import BaseDataSource, safe_file_name, safe_temp_path
 from .filesystem import is_docling_supported
 
 logger = logging.getLogger(__name__)
@@ -578,12 +578,14 @@ class NuxeoSource(BaseDataSource):
 
         filename = document["name"]
         node_id = document["id"]
-        local_name = filename
-        if "." not in filename and document.get("content_type"):
+        # Titles are free text from the repository: keep one safe path component
+        # (a "../" title must not write outside temp_dir)
+        local_name = safe_file_name(filename)
+        if "." not in local_name and document.get("content_type"):
             # the parser picks by extension: give the temp file one from the content type
             import mimetypes
             local_name += mimetypes.guess_extension(document["content_type"].split(";")[0].strip()) or ""
-        temp_file_path = os.path.join(temp_dir, local_name)
+        temp_file_path = safe_temp_path(temp_dir, local_name)
 
         logger.info(f">>> _download_document() {filename} (id={node_id}, kind={document.get('kind')})")
 

@@ -7,7 +7,7 @@ import logging
 import tempfile
 from llama_index.core import Document
 
-from .base import BaseDataSource
+from .base import BaseDataSource, safe_file_name, safe_temp_path
 from .filesystem import is_docling_supported
 
 logger = logging.getLogger(__name__)
@@ -776,7 +776,9 @@ class AlfrescoSource(BaseDataSource):
             # Create temporary file with original filename for LlamaParse display
             # Use original filename so it appears correctly in LlamaCloud -- plus the extension
             # from the content type when the name has none (the parser picks by extension)
-            temp_file_path = os.path.join(temp_dir, filename if '.' in filename else filename + file_ext)
+            # (one safe path component only)
+            local_name = safe_file_name(filename)
+            temp_file_path = safe_temp_path(temp_dir, local_name if '.' in local_name else local_name + file_ext)
             logger.info(f"    Target path: {temp_file_path}")
             temp_file = open(temp_file_path, 'wb')
             
