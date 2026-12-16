@@ -35,7 +35,12 @@ Knowing these points helps you judge whether something is a vulnerability:
   browser on the same machine: set `API_TOKEN` (a shared secret every `/api` request must send as
   `X-API-Token`) and `CORS_ORIGINS` when that matters, as the desktop app does. A report that only says "the API has no auth" is not a vulnerability. A report
   showing that an API caller can go beyond what the API is meant to do is: reading arbitrary
-  files, writing outside `uploads/`, reaching other hosts, or getting stored credentials back.
+  files, writing outside `uploads/`, or getting stored credentials back. Connecting to the servers
+  a request names (web page URLs, the repository URL for Alfresco, Nuxeo or CMIS sign-in and
+  ingest, cloud endpoints) is the API's job, not a vulnerability. To limit which hosts the backend
+  can reach, restrict its outbound network access, or have your app supply the source URLs instead
+  of passing user-chosen ones through. Reaching other hosts *is* a vulnerability for Graph Q&A
+  (see below): its LLM-written queries must not reach out.
 - **Admin endpoints.** The UIs only call search, query, ingest, upload, processing status,
   remove (`/api/sync/remove`, `/api/sync/ingest-status`), the source list, sign-in (`/api/auth/*`)
   and UI defaults. The other endpoints are for admins and should be reachable only with an admin
@@ -60,8 +65,9 @@ Knowing these points helps you judge whether something is a vulnerability:
   `INGEST_ALLOWED_PATHS` are set by the operator. Problems that need write access to them are out
   of scope.
 - **Graph Q&A runs only read queries.** It has the LLM write a query (Cypher, SPARQL, Gremlin and
-  so on) and refuses any query that would write, change the schema or reach other hosts. A
-  generated query that gets past this check and changes data is a vulnerability.
+  so on) and refuses any query that would write, change the schema or reach other hosts (for
+  example SPARQL `SERVICE`, Cypher `LOAD CSV`). A generated query that gets past this check and
+  changes data or reaches another host is a vulnerability.
 - **The MCP server** calls the backend REST API, so the same rules apply. It supports optional
   OAuth2 on its HTTP transport.
   - Ingest reads a data source with the credentials passed to the tool, so the source's own
