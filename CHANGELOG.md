@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2026-12-15]: Docker UI containers reach the backend on their own ports in addition to proxy port, upload limit
+
+### Changed
+
+- **Docker UI images:** each UI container now forwards `/api/` to the backend, so the UIs also
+  work on their own ports (Angular 4200, React 3000, Vue 5173), not only through the proxy on 8070.
+  `BACKEND_URL` (default `http://flexible-graphrag-backend:8000`) points a UI container at a
+  backend outside the compose project; the UI containers start without a backend.
+- **docker-env-sample.txt:** Scenario A / B values for `OPENARCH_URL`.
+- **Docs:** Docker (Scenario B) UI URLs; corrected direct container ports.
+
+### Fixed
+
+- **Docker: UIs opened on their own ports got 404 on every API call** (issue #24).
+- **Docker proxy: uploads over 1 MB failed with 413;** the limit is now 1 GB.
+
 ## [2026-11-20] — v0.11.0: Weaviate 1.40+ fix, newer grpcio install note
 
 ### Changed

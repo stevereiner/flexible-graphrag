@@ -449,11 +449,12 @@ http://localhost:8070/ui/react/
 http://localhost:8070/ui/vue/
 http://localhost:8070/api/status
 
-# Direct Container Access (alternative)
-http://localhost:4200/          # Angular
-http://localhost:5174/          # React
-http://localhost:3000/          # Vue
-http://localhost:8000/api/      # Backend API
+# Direct Container Access (alternative; each UI container forwards /api/ to the backend,
+# set BACKEND_URL on the UI service to use a backend outside this compose project)
+http://localhost:4200/ui/angular/   # Angular
+http://localhost:3000/ui/react/     # React  (in Docker; the React dev server is 5174)
+http://localhost:5173/ui/vue/       # Vue    (in Docker; the Vue dev server is 3000)
+http://localhost:8000/api/          # Backend API
 
 # Database Access
 http://localhost:7474/          # Neo4j Browser
@@ -564,6 +565,7 @@ docker-compose -f docker-compose.yaml -p flexible-graphrag down -v
   - `/ui/angular/` → Angular
   - `/ui/react/` → React
   - `/ui/vue/` → Vue
+- UI containers direct: 4200 (Angular), 3000 (React), 5173 (Vue), under the same `/ui/<name>/` paths
 - Backend: 8070/api/ (via proxy) or 8000 (direct)
 - Databases: 6333, 7687, 9200, etc. (Docker containers, exposed to host)
 

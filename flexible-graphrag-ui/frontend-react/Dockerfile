@@ -23,7 +23,11 @@ FROM nginx:stable-alpine
 # Place built files under /ui/react/ so nginx can serve them at that path
 COPY --from=builder /app/dist /usr/share/nginx/html/ui/react
 
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# As a template: the nginx image's entrypoint runs envsubst on it at start (only defined env vars
+# are substituted, so nginx's own $uri/$host stay) and writes /etc/nginx/conf.d/default.conf.
+# BACKEND_URL is where /api/ goes when the UI is opened on this container's own port.
+ENV BACKEND_URL=http://flexible-graphrag-backend:8000
+COPY nginx.conf /etc/nginx/templates/default.conf.template
 
 EXPOSE 3000
 

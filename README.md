@@ -934,6 +934,8 @@ docker-compose -f docker-compose.yaml -p flexible-graphrag up -d
 - **Vue UI**: http://localhost:8070/ui/vue/
 - **Backend API**: http://localhost:8070/api/
 
+Use the 8070 proxy URLs above; they need `includes/proxy.yaml` enabled along with `includes/app-stack.yaml`. The UI containers can also be opened on their own ports (Angular http://localhost:4200/ui/angular/, React http://localhost:3000/ui/react/, Vue http://localhost:5173/ui/vue/): each forwards `/api/` to the backend. To point a UI container at a backend that isn't in this compose project, set `BACKEND_URL` on its service in `app-stack.yaml` (e.g. `http://host.docker.internal:8000`). The name `flexible-graphrag-backend` only resolves inside the Docker network, not from your browser. In Docker, port 3000 is the React UI; in standalone dev mode it's the Vue dev server.
+
 #### Other Deployment Scenarios
 
 **Scenario C: Fully Standalone** - Not using docker-compose at all
@@ -1115,6 +1117,8 @@ The backend will be available at `http://localhost:8000`.
 - **Angular**: http://localhost:4200 (npm start)
 - **React**: http://localhost:5174 (npm run dev)  
 - **Vue**: http://localhost:3000 (npm run dev)
+
+(These are the dev-server ports. In Docker, Scenario B, the UI ports differ, e.g. 3000 is React; see the Scenario B URLs above.)
 
 Choose one of the following frontend options to work with:
 

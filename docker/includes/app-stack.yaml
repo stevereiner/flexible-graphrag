@@ -46,6 +46,9 @@ services:
     container_name: flexible-graphrag-angular
     environment:
       - API_BASE_URL=/api
+      # Where this container's own /api/ goes (only used when the UI is opened on its own port,
+      # not via the :8070 proxy). Default: the backend service here. Standalone backend e.g.:
+      #- BACKEND_URL=http://host.docker.internal:8000
     ports:
       - "4200:4200"
     depends_on:
@@ -61,6 +64,9 @@ services:
     container_name: flexible-graphrag-react
     environment:
       - VITE_API_BASE_URL=/api
+      # Where this container's own /api/ goes (only used when the UI is opened on its own port,
+      # not via the :8070 proxy). Default: the backend service here. Standalone backend e.g.:
+      #- BACKEND_URL=http://host.docker.internal:8000
     ports:
       - "3000:3000"
     depends_on:
@@ -76,6 +82,9 @@ services:
     container_name: flexible-graphrag-vue
     environment:
       - VITE_API_BASE_URL=/api
+      # Where this container's own /api/ goes (only used when the UI is opened on its own port,
+      # not via the :8070 proxy). Default: the backend service here. Standalone backend e.g.:
+      #- BACKEND_URL=http://host.docker.internal:8000
     ports:
       - "5173:5173"
     depends_on:

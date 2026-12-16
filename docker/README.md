@@ -136,6 +136,8 @@ The main deployment scenarios (covered in detail in [../README.md](../README.md)
 **SCENARIO B**: Full stack in Docker - for production
 - Uncomment: neo4j, qdrant, elasticsearch-dev, kibana-simple, app-stack, proxy
 - Use service names in docker/.env
+- Open the UIs through the proxy: http://localhost:8070/ui/angular/, http://localhost:8070/ui/react/, http://localhost:8070/ui/vue/ (API at http://localhost:8070/api/)
+- The UI containers' own ports also work (4200 `/ui/angular/`, 3000 `/ui/react/`, 5173 `/ui/vue/`); each forwards `/api/` to the backend. For a backend outside this compose project, set `BACKEND_URL` on the UI service (e.g. `http://host.docker.internal:8000`). `flexible-graphrag-backend:8000` is a Docker-network name and won't resolve from your browser.
 
 **General principle**: Comment/uncomment services in `docker-compose.yaml` based on your needs. Only include:
 - The graph, vector, and search databases you're actually using
