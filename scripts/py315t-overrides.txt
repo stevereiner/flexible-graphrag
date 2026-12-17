@@ -1,0 +1,57 @@
+# Flexible GraphRAG on free-threaded Python 3.15t (no GIL): DEVELOPER PREVIEW
+#
+# Checked against PyPI: 2026-12-16 (Python 3.15.3t, Windows x64)
+# Each line names a package that still has no free-threaded (cp315t) wheel and why; re-check the
+# date before relying on it. Status and install steps: docs/ADVANCED/PYTHON-3.15.md
+#
+# A requirement with a marker that is never true (python_version < "0") is removed wherever it
+# appears, so these packages and the features that need them are simply left out.
+#
+# Use from the flexible-graphrag/ backend directory, with --no-build so uv never starts a large
+# C++ / Rust source build:
+#   uv pip install --no-build --override ../scripts/py315t-overrides.txt -e .
+#   uv pip install --no-build --override ../scripts/py315t-overrides.txt --override extras-overrides.txt -e ".[langchain,langchain-extras]"
+#
+# Chroma needs no line: pyproject.toml already leaves it out on Python 3.15 (onnxruntime has no
+# 3.15 build).
+
+# --- graph / vector stores ---
+ladybug; python_version < "0"                       # 0.23.1: cp315 wheel but no cp315t; source is a CMake C++ build  -> no LadybugDB
+llama-index-graph-stores-ladybug; python_version < "0"
+langchain-ladybug; python_version < "0"
+grpcio; python_version < "0"                        # 1.86.1: no cp315t; huge C++ build  -> no Qdrant, Weaviate, Milvus, GCS Pub/Sub sync
+pymilvus; python_version < "0"                      # needs grpcio
+llama-index-vector-stores-milvus; python_version < "0"
+langchain-milvus; python_version < "0"
+orjson; python_version < "0"                        # 3.13.0: no cp315t; its build refuses free-threaded Python
+pinecone; python_version < "0"                      # 11.0.0: no cp315t wheel, source only  -> no Pinecone
+llama-index-vector-stores-pinecone; python_version < "0"
+langchain-pinecone; python_version < "0"
+lancedb; python_version < "0"                       # 0.42.1: abi3 wheels only (unusable without the GIL); source is a big Rust build  -> no LanceDB
+llama-index-vector-stores-lancedb; python_version < "0"
+pylance; python_version < "0"                       # abi3 wheels only, no source
+psycopg2-binary; python_version < "0"               # no cp315t; source build needs pg_config  -> no Postgres pgvector
+llama-index-vector-stores-postgres; python_version < "0"
+psycopg-binary; python_version < "0"                # no cp315t, no source
+
+# --- LLM providers ---
+litellm; python_version < "0"                       # 1.113.5: abi3-only wheels; older versions need fastuuid (no cp315t)  -> no LiteLLM provider
+llama-index-llms-litellm; python_version < "0"
+llama-index-embeddings-litellm; python_version < "0"
+
+# --- parsers / pipelines ---
+liteparse; python_version < "0"                     # 2.25.0: no cp315t; source build compiles Tesseract / Leptonica  -> no liteparse parser
+docling-parse; python_version < "0"                 # 7.29.1: no cp315t; C++ build  (docling falls back to its pypdfium2 PDF backend)
+docling-slim; python_version < "0"                  # [standard] also needs tree-sitter / opencv (no cp315t). Install the subset instead (below)
+cocoindex; python_version < "0"                     # 1.4.0: no cp315t; huge Rust + C build  -> no CocoIndex pipeline
+spacy; python_version < "0"                         # spacy 3.8.21 / thinc 10.0.0: no cp315t; not used by the backend
+
+# --- other ---
+pywin32; python_version < "0"                       # 312: no cp315t, no source  -> no MCP server on Windows
+pandas>=3.1                                         # pandas 2.x has no cp315t wheel; 3.1.x does (past llama-index-readers-file's pandas<3)
+
+# docling on 3.15t (after the install above):
+#   uv pip install --no-build "docling-slim[convert-core,format-pdf-pypdfium2,format-docx,format-pptx,format-xlsx,models-local]"
+#   PDFs use docling's pypdfium2 backend and no table structure. With -U, uv upgrades every
+#   package in the resolution: afterwards re-pin python-dateutil==2.9.0.post0 (botocore / falkordb
+#   need <3) and fsspec==2025.12.0 (gcsfs / s3fs pin it exactly).

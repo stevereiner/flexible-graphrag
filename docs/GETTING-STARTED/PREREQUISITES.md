@@ -2,7 +2,7 @@
 
 ## Required
 
-- Python 3.12, 3.13, or 3.14
+- Python 3.12, 3.13, 3.14 or 3.15 (on 3.15, Chroma is not available; free-threaded 3.15t is a developer preview: see [Python 3.15 and 3.15t](../ADVANCED/PYTHON-3.15.md))
 - [UV package manager](https://docs.astral.sh/uv/) — for dependency management
 - Node.js 22.x + npm — for UI clients
 - At least one search database: Elasticsearch or OpenSearch (or BM25, built-in)

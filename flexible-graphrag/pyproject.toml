@@ -3,7 +3,7 @@ name = "flexible-graphrag"
 version = "0.11.0"
 description = "Open source AI context platform: document processing, knowledge graph auto-building, ontologies, GraphRAG/RAG, hybrid search (vector, property graph, RDF/SPARQL, fulltext), 13 LLM providers, 15 property graph DBs, 4 RDF triple stores, 10 vector DBs, LlamaIndex + LangChain, FastAPI, MCP server"
 readme = "README.md"
-requires-python = ">=3.12,<3.15"
+requires-python = ">=3.12,<3.16"
 license = "Apache-2.0"
 authors = [
     {name = "Steve Reiner"}
@@ -55,6 +55,7 @@ classifiers = [
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Topic :: Database",
     "Topic :: Internet :: WWW/HTTP :: Dynamic Content",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
@@ -151,7 +152,7 @@ dependencies = [
     "llama-index-vector-stores-qdrant>=0.10.3",
     "llama-index-vector-stores-elasticsearch",
     "llama-index-vector-stores-opensearch",
-    "llama-index-vector-stores-chroma",
+    "llama-index-vector-stores-chroma; python_version < '3.15'",  # chromadb -> onnxruntime: no cp315 wheel yet
     "llama-index-vector-stores-milvus",
     "llama-index-vector-stores-weaviate",
     "llama-index-vector-stores-pinecone",
@@ -164,7 +165,7 @@ dependencies = [
     "nebula3-python>=3.8.3",        # direct dep: DDL in nebula_adapter._ensure_space_and_schema
     "llama-index-graph-stores-neptune",
     # Ladybug graph database dependencies
-    "ladybug>=0.18.2",
+    "ladybug>=0.23.1",
     "llama-index-graph-stores-ladybug>=0.3.4",
     "llama-index-retrievers-bm25",
     # ArcadeDB graph database dependencies
@@ -183,7 +184,7 @@ dependencies = [
     # Keeping the client within one minor of the server also silences qdrant-client's
     # "minor version difference must not exceed 1" warning.
     "qdrant-client>=1.16",
-    "chromadb",
+    "chromadb; python_version < '3.15'",  # onnxruntime: no cp315 wheel yet
     "pymilvus",
     # weaviate-client (4.24.1, Nov 2026) caps grpcio below 1.80, so installs resolve to grpcio 1.78.
     # The Google Cloud packages (GCS, Pub/Sub, Spanner) then print FutureWarnings at import:
@@ -318,7 +319,7 @@ langchain = [
     "langchain-milvus",           # Milvus vector store
     "langchain-weaviate",         # Weaviate vector store
     "langchain-pinecone",         # Pinecone vector store
-    "langchain-chroma",           # ChromaDB vector store
+    "langchain-chroma; python_version < '3.15'",  # ChromaDB vector store (onnxruntime: no cp315 wheel yet)
     "langchain-elasticsearch",    # Elasticsearch vector + search store
     # OpenSearch: uses langchain-community (OpenSearchVectorSearch) — no separate package needed
     # langchain-postgres: moved to [langchain-extras] — pins pgvector<0.4 (downgrades pgvector)
@@ -393,9 +394,10 @@ surrealdb-extras = [
 # The package bundles the Apache AGE Python driver under langchain_age/_vendor/age/, including
 # ANTLR4-generated grammar files from the official apache/age repo (drivers/Agtype.g4).
 # The ANTLR tool generates int-list ATN data (version 4), but antlr4-python3-runtime
-# sets SERIALIZED_VERSION=3 and on Python 3.14 has stricter int handling — patch required:
-#   uv pip install --override flexible-graphrag/extras-overrides.txt -e "flexible-graphrag[langchain,langchain-extras,age-extras]"
-#   python scripts/patch_langchain_age.py   (required on Python 3.14+; harmless on 3.12/3.13)
+# sets SERIALIZED_VERSION=3 in some builds. Current antlr4-python3-runtime builds work as-is; the
+# patch script makes no changes then and is kept only as a safety check:
+#   uv pip install --override extras-overrides.txt -e ".[langchain,langchain-extras,age-extras]"
+#   python ../scripts/patch_langchain_age.py   (optional; no-op on current antlr4 builds)
 age-extras = [
     "langchain-age==0.1.2",
 ]

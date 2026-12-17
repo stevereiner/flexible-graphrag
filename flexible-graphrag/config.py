@@ -513,6 +513,14 @@ an aristocratic family that rules the planet Caladan, the rainy planet, since 10
             "fraction of the best hit's (0 keeps all). Per document: a relevant document keeps all its chunks."
         ),
     )
+    graph_qa_timeout: float = Field(
+        60.0,
+        description=(
+            "Time limit in seconds for one LangChain graph QA retriever call (RDF SPARQL / property-graph "
+            "Cypher QA chain: LLM writes the query, the graph runs it, LLM answers). A call that takes "
+            "longer is dropped from that search's fusion and the other retrievers answer. 0 = no limit."
+        ),
+    )
 
     # Neptune RDF configuration for retrieval
     neptune_host: Optional[str] = Field(None, description="Amazon Neptune cluster endpoint")

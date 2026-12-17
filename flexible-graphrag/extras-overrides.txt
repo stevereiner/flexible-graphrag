@@ -60,7 +60,7 @@ langchain-age==0.1.2
 # The ANTLR tool generates int-list ATN data with version=4 as the first element.
 # Some builds of antlr4-python3-runtime==4.13.2 have SERIALIZED_VERSION=3 and fail on import;
 # others have SERIALIZED_VERSION=4 and work without patching.
-# Run scripts/patch_langchain_age.py after install — it makes no changes if the installed
+# Run ../scripts/patch_langchain_age.py (from this backend dir) after install — it makes no changes if the installed
 # build already works, and applies the necessary fixes if it does not.
 antlr4-python3-runtime==4.13.2
 

@@ -780,7 +780,7 @@ See [docs/LLM/OLLAMA-CONFIGURATION.md](docs/LLM/OLLAMA-CONFIGURATION.md) for com
 ## Prerequisites
 
 ### Required
-- Python 3.12, 3.13, or 3.14 (as specified in `pyproject.toml`)
+- Python 3.12, 3.13, 3.14 or 3.15 (as specified in `pyproject.toml`). On 3.15, Chroma is not available; free-threaded 3.15t is a developer preview. See [Python 3.15 and 3.15t](docs/ADVANCED/PYTHON-3.15.md)
 - UV package manager (for dependency management)
 - Node.js 22.x (for UI clients)
 - npm (package manager)
@@ -805,9 +805,9 @@ uv pip install -e .
   - **Apache AGE** — property graph via LangChain needs the separate **`age-extras`** group (BAEM1N `langchain-age` driver):
     ```bash
     uv pip install --override extras-overrides.txt -e ".[langchain,langchain-extras,age-extras]"
-    python scripts/patch_langchain_age.py
+    python ../scripts/patch_langchain_age.py
     ```
-    Run `patch_langchain_age.py` on **Python 3.14+** (required); on 3.12/3.13 it is harmless.
+    `patch_langchain_age.py` is optional: current `antlr4-python3-runtime` builds work as-is and the script then changes nothing; it is kept as a check for older builds.
   - `uv pip install -e ".[spanner-extras]"` — adds Spanner support via `llama-index-spanner` and `langchain-google-spanner`. **Note:** `llama-index-spanner` declares `llama-index` (the meta-package) as a dependency, which `uv` will install. Uninstall it immediately after: `uv pip uninstall llama-index` — having both `llama-index` and `llama-index-core` installed simultaneously can cause version conflicts, as the meta-package pins versions of `llama-index-*` component packages that can clash with the versions already required by this project
   - SurrealDB — two-step install required (resolver conflict):
     ```bash
@@ -1088,7 +1088,7 @@ flexible-graphrag
 
    **uv-managed venv** (alternative): change `managed = false` to `managed = true` in `pyproject.toml` `[tool.uv]` section, then just run `uv pip install -e .`.
 
-   Notes: run only the optional lines you need. For **`age-extras`**, run **`patch_langchain_age.py`** on **Python 3.14+** (safe on 3.12/3.13). For **`surrealdb-extras`**, keep the follow-up **`surrealdb` / `langchain-core`** upgrades. For **`spanner-extras`**, **`uv pip uninstall llama-index`** removes the meta-package pulled in by **`llama-index-spanner`**. See **### Optional** under **Prerequisites** for context.
+   Notes: run only the optional lines you need. For **`age-extras`**, **`patch_langchain_age.py`** is optional (it changes nothing on current `antlr4-python3-runtime` builds). For **`surrealdb-extras`**, keep the follow-up **`surrealdb` / `langchain-core`** upgrades. For **`spanner-extras`**, **`uv pip uninstall llama-index`** removes the meta-package pulled in by **`llama-index-spanner`**. See **### Optional** under **Prerequisites** for context.
 
    **Windows Note**: If installation fails with "Microsoft Visual C++ 14.0 or greater is required" error, install [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) (required for compiling Docling dependencies). Select "Desktop development with C++" during installation.
 
@@ -1100,7 +1100,7 @@ flexible-graphrag
 
    Edit `.env` with your specific configuration. See [docs/GETTING-STARTED/ENVIRONMENT-CONFIGURATION.md](docs/GETTING-STARTED/ENVIRONMENT-CONFIGURATION.md) for detailed setup guide.
 
-**Note**: The system requires Python 3.12, 3.13, or 3.14 as specified in `pyproject.toml` (requires-python = ">=3.12,<3.15"). Python 3.12 and 3.13 are fully tested. Python 3.14 works with the patches applied automatically in `main.py` at startup. Virtual environment management is controlled by `managed = false` in `pyproject.toml` `[tool.uv]` section (you control venv creation and naming).
+**Note**: The system requires Python 3.12, 3.13, 3.14 or 3.15 as specified in `pyproject.toml` (requires-python = ">=3.12,<3.16"). Python 3.12 and 3.13 are fully tested. Python 3.14 works with the patches applied automatically in `main.py` at startup. Python 3.15 installs the same way, without Chroma (onnxruntime has no 3.15 build yet). Free-threaded Python 3.15t (no GIL) is a developer preview with a separate install; see [Python 3.15 and 3.15t](docs/ADVANCED/PYTHON-3.15.md). Virtual environment management is controlled by `managed = false` in `pyproject.toml` `[tool.uv]` section (you control venv creation and naming).
 
 4. Start the backend:
    ```bash

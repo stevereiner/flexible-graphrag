@@ -2,6 +2,33 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2026-12-16]: Python 3.15 support, 3.15t developer preview, LangChain timeouts, OpenArch doc-id fixes
+
+### Changed
+
+- **Python 3.15 is supported** (`requires-python = ">=3.12,<3.16"`, 3.15 classifier). Chroma is
+  not available on 3.15 (onnxruntime has no cp315 wheel): `chromadb`, `llama-index-vector-stores-chroma`
+  and `langchain-chroma` are marked `python_version < '3.15'`.
+- **Free-threaded 3.15t is a developer preview:** `scripts/py315t-overrides.txt` drops the packages
+  with no free-threaded wheel; see docs/ADVANCED/PYTHON-3.15.md for install steps and what is missing.
+- **LangChain LLMs now have a request timeout and retry limit** (default 120 s, 2 retries; Ollama
+  300 s; per-provider `<PROVIDER>_TIMEOUT`). Previously a stalled call could wait 600 s per attempt
+  and block Ctrl-C.
+- **New `GRAPH_QA_TIMEOUT` (default 60 s):** a LangChain graph QA retriever (e.g. GraphDB SPARQL)
+  that takes longer is left out of that search instead of hanging the query.
+- **Apache AGE:** `patch_langchain_age.py` is optional (no-op on current antlr4 builds); install
+  comments now run it as `python ../scripts/patch_langchain_age.py` from the backend dir.
+- `.gitignore`: `venv-*/`.
+
+### Fixed
+
+- **OpenArch vector store + LangChain graph returned no results:** LangChain chunks converted to
+  LlamaIndex nodes had no source relationship, so they were grouped and scoped by chunk id instead
+  of doc id; scoped queries now resolve doc ids to OpenArch identities.
+- **OpenArch incremental registry recorded document state on the wrong document** when state was
+  written before the datasource was registered; it now finds the content document by identity or
+  `fg_docIds` first, and no longer caches a guessed source system.
+
 ## [2026-12-15]: Safe temp file names for content sources, LlamaIndex Nebula nGQL hardening
 
 ### Security

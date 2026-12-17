@@ -27,6 +27,7 @@ from langchain.retriever_bridge import LCBackedLIRetriever
 from langchain.graph.retrievers.lc_graph_retriever import (
     LCGraphQARetriever,
     _build_qa_chain,
+    graph_qa_timeout,
 )
 
 logger = logging.getLogger(__name__)
@@ -75,6 +76,7 @@ class GraphQueryRetriever(LCBackedLIRetriever):
                 top_k=top_k,
                 include_intermediate=include_intermediate_steps,
                 source_files=source_files,
+                timeout=graph_qa_timeout(config),
             )
         else:
             self._lc_retriever = LCGraphQARetriever.from_graph(

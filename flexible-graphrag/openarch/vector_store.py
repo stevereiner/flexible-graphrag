@@ -34,7 +34,7 @@ from llama_index.core.vector_stores.types import (
 )
 
 from openarch.client import OpenArchClient, hxql_literal
-from openarch.source_system import document_identity
+from openarch.source_system import document_identity, is_data_source_doc_id
 from openarch.writer import METADATA_KEY, OpenArchDocumentWriter, doc_ids_of
 
 logger = logging.getLogger(__name__)
@@ -103,7 +103,8 @@ class OpenArchVectorStore(BasePydanticVectorStore):
         by_id = {getattr(d, "doc_id", None) or getattr(d, "id_", None): d for d in documents}
         groups: Dict[str, List[BaseNode]] = defaultdict(list)
         for node in nodes:
-            groups[node.ref_doc_id or node.node_id].append(node)
+            # ref_doc_id, else the doc id in the metadata: never file chunks as their own documents
+            groups[node.ref_doc_id or (node.metadata or {}).get("doc_id") or node.node_id].append(node)
 
         def write(item):
             ref, chunks = item
@@ -142,7 +143,9 @@ class OpenArchVectorStore(BasePydanticVectorStore):
         if wanted is not None:
             if not wanted:
                 return VectorStoreQueryResult(nodes=[], similarities=[], ids=[])
-            identities = sorted({document_identity(d, {}) for d in wanted})
+            identities = self._scope_identities(wanted)
+            if not identities:
+                return VectorStoreQueryResult(nodes=[], similarities=[], ids=[])
             where.append("cin_id IN (" + ", ".join(hxql_literal(i) for i in identities) + ")")
 
         if query.mode == VectorStoreQueryMode.TEXT_SEARCH:
@@ -155,6 +158,25 @@ class OpenArchVectorStore(BasePydanticVectorStore):
                 list(query.query_embedding), limit=top_k, embedding_type=self.embedding_type,
                 hxql=self._hxql(where), chunk_fts=chunk_fts)
         return self._result(hits, wanted)
+
+    def _scope_identities(self, doc_ids: Set[str]) -> List[str]:
+        """The ``cin_id`` of each scoped document. A data source's ``<config_id>:<identity>`` id
+        names it; an ad-hoc ingest's random id does not (its document is filed under its path, see
+        ``document_identity``), so that one is looked up by the doc id it carries (``fg_docIds``).
+        Without the lookup, scoped questions (permission checks, Ask AI scope, source picker) found
+        no OpenArch chunks of documents ingested without a data source config."""
+        identities: Set[str] = set()
+        for doc_id in doc_ids:
+            if is_data_source_doc_id(doc_id):
+                identities.add(document_identity(doc_id, {}))
+                continue
+            try:
+                doc = self._writer.find_by_doc_id(doc_id)
+            except Exception as e:
+                logger.warning("OpenArch: scope lookup of %s failed: %s", doc_id, e)
+                doc = None
+            identities.add(doc.get("cin_id") if doc and doc.get("cin_id") else doc_id)
+        return sorted(identities)
 
     def _keyword_hits(self, query: VectorStoreQuery, top_k: int, where: List[str]) -> List[Dict[str, Any]]:
         terms = query_terms(query.query_str or "")

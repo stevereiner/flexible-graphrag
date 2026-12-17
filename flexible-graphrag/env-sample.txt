@@ -254,6 +254,10 @@ RETRIEVAL_FUSION=llamaindex
 # text-embedding-3-small). Per document, so a relevant document keeps all its chunks. Not applied to
 # OpenArch or OpenSearch hybrid mode (their scores are already fused). 0 keeps all. Default 0.6.
 #VECTOR_MIN_RELATIVE_SIMILARITY=0.6
+# Time limit (seconds) for one LangChain graph QA retriever call: RDF search (SPARQL QA chain) and the
+# LangChain property-graph QA chains. A call that runs longer (e.g. a stalled LLM request) is dropped
+# from that search's fusion, so the other retrievers still answer. 0 = no limit. Default 60.
+#GRAPH_QA_TIMEOUT=60
 
 # CocoIndex pipeline backend
 # Routes ingest through CocoIndex for per-document LMDB memoization — unchanged

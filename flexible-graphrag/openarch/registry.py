@@ -398,7 +398,13 @@ class OpenArchRegistry:
             config = _config_of(doc) if doc else None
             source_type = (config.source_type if config else "") or "filesystem"
             kwargs = {f"{source_type}_config": config.connection_params if config else {}}
-            self._sources[config_id] = ss.source_system_for(source_type, kwargs)
+            found = ss.source_system_for(source_type, kwargs)
+            if config is None:
+                # Not registered yet (an ingest records its documents' state before it adds its
+                # data source): a guess, so not cached -- caching it kept every later state of
+                # this data source under "filesystem/<host>" for the life of the process
+                return found
+            self._sources[config_id] = found
         return self._sources[config_id]
 
     # ----- document state: lookups -----
@@ -419,6 +425,29 @@ class OpenArchRegistry:
             f"SELECT * FROM SysFile WHERE fg_docstate_docIds = {hxql_literal(doc_id)} AND {self.in_sources}",
             limit=5)["documents"]
         return docs[0] if docs else None
+
+    def content_doc(self, doc_id: str, identity: str = "") -> Optional[Dict[str, Any]]:
+        """The source document the OpenArch store wrote for ``doc_id`` (it lists the doc id in
+        its ingest properties), whatever source system it was filed under: by its identity in the
+        repository (consistent with the last writes), else in the search index."""
+        if not doc_id:
+            return None
+        queries = []
+        if identity:
+            queries.append((f"SELECT * FROM SysFile WHERE cin_id = {hxql_literal(identity)} AND {self.in_sources}", True))
+        # Keys inside cin_ingestProperties can only be queried on the search index
+        queries.append((f"SELECT * FROM SysFile WHERE cin_ingestProperties.{DOC_IDS_KEY} = {hxql_literal(doc_id)} "
+                        f"AND {self.in_sources}", False))
+        for hxql, sync in queries:
+            try:
+                docs = self.client.query(hxql, limit=50, sync=sync).get("documents") or []
+            except OpenArchError as e:
+                logger.debug("OpenArch: content document lookup for %s failed: %s", doc_id, e)
+                continue
+            for doc in docs:
+                if doc_id in doc_ids_of(doc.get("cin_ingestProperties") or {}):
+                    return doc
+        return None
 
     def source_doc(self, config_id: str, identity: str) -> Optional[Dict[str, Any]]:
         """The source document of an object, as the OpenArch store wrote it (by source system and
@@ -850,7 +879,10 @@ class OpenArchStateManager(StateManager):
             identity = _identity(state.doc_id, state.config_id)
             with _object_lock(identity):
                 reg = self.registry
-                doc = reg.doc_of(state.doc_id) or reg.source_doc(state.config_id, identity)
+                # its state goes on the document the OpenArch store wrote for it, when there is one
+                # (found by doc id, not by a source system that may not be known yet)
+                doc = (reg.doc_of(state.doc_id) or reg.content_doc(state.doc_id, identity)
+                       or reg.source_doc(state.config_id, identity))
                 if doc is None:
                     try:
                         doc = reg.create_state_doc(state.config_id, identity, state.source_path)

@@ -85,10 +85,10 @@ def langchain_docs_to_llamaindex_nodes(lc_docs: List[LCDocument]) -> List:
     - ``text``      = ``page_content``
     - ``metadata``  = ``metadata`` (keys preserved as-is; caller sanitises)
     - ``id_``       = deterministic UUID derived from ``ref_doc_id`` + position + text prefix
-    - ``ref_doc_id``= from metadata ``ref_doc_id`` or ``doc_id``
+    - ``ref_doc_id``= from metadata ``ref_doc_id`` or ``doc_id`` (set as the SOURCE relationship)
     """
     try:
-        from llama_index.core.schema import TextNode
+        from llama_index.core.schema import NodeRelationship, RelatedNodeInfo, TextNode
     except ImportError:
         return []
 
@@ -106,6 +106,14 @@ def langchain_docs_to_llamaindex_nodes(lc_docs: List[LCDocument]) -> List:
             id_=node_id,
             metadata=meta,
         )
+        if ref_doc_id:
+            # node.ref_doc_id comes from the SOURCE relationship. Without it, stores that group or
+            # delete by ref_doc_id (OpenArch, LlamaIndex vector / search stores) saw None: OpenArch
+            # filed each chunk as its own document under the chunk id, so the ids it returned matched
+            # nothing in the graph stores (scoped questions came back empty) and removal missed them.
+            node.relationships[NodeRelationship.SOURCE] = RelatedNodeInfo(
+                node_id=str(ref_doc_id), metadata={"doc_id": str(ref_doc_id)},
+            )
         nodes.append(node)
     return nodes
 

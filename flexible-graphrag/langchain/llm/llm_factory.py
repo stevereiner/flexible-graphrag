@@ -25,6 +25,29 @@ def _kw(**kwargs: Any) -> Dict[str, Any]:
     return {k: v for k, v in kwargs.items() if v is not None}
 
 
+DEFAULT_LLM_TIMEOUT = 120.0
+DEFAULT_LLM_MAX_RETRIES = 2
+
+
+def _limits(llm_config: Dict[str, Any], default_timeout: float = DEFAULT_LLM_TIMEOUT) -> Dict[str, Any]:
+    """``timeout`` / ``max_retries`` for a LangChain chat model, from the same per-provider
+    ``<PROVIDER>_TIMEOUT`` the LlamaIndex LLM uses (llm_config["timeout"]).
+
+    Without them the OpenAI-style SDKs wait up to 600s per attempt, plus retries. The classic
+    graph QA chains run the model in an executor thread, so a stalled request kept that thread
+    (and backend shutdown) waiting for 10+ minutes.
+    """
+    try:
+        timeout = float(llm_config.get("timeout") or default_timeout)
+    except (TypeError, ValueError):
+        timeout = default_timeout
+    try:
+        retries = int(llm_config.get("max_retries", DEFAULT_LLM_MAX_RETRIES))
+    except (TypeError, ValueError):
+        retries = DEFAULT_LLM_MAX_RETRIES
+    return {"timeout": timeout, "max_retries": retries}
+
+
 def get_langchain_llm(config: Any) -> Any:
     """Return a LangChain chat model that mirrors the LlamaIndex LLM config.
 
@@ -45,6 +68,7 @@ def get_langchain_llm(config: Any) -> Any:
             return ChatOpenAI(
                 model=llm_config.get("model", "gpt-4o-mini"),
                 temperature=llm_config.get("temperature", 0.1),
+                **_limits(llm_config),
                 **_kw(api_key=llm_config.get("api_key")),
             )
 
@@ -63,13 +87,18 @@ def get_langchain_llm(config: Any) -> Any:
             return ChatAnthropic(
                 model_name=model,
                 **({} if no_temperature else {"temperature": llm_config.get("temperature", 0.1)}),
+                **_limits(llm_config),
                 **_kw(api_key=llm_config.get("api_key")),
             )
 
         if provider == "bedrock":
             from langchain_aws import ChatBedrock
+            from botocore.config import Config as _BotoConfig
+            limits = _limits(llm_config)
             return ChatBedrock(
                 model=llm_config.get("model", "anthropic.claude-3-sonnet-20240229-v1:0"),
+                config=_BotoConfig(read_timeout=limits["timeout"],
+                                   retries={"max_attempts": limits["max_retries"] + 1}),
                 **_kw(region_name=llm_config.get("region_name", "us-east-1")),
             )
 
@@ -79,6 +108,8 @@ def get_langchain_llm(config: Any) -> Any:
                 model=llm_config.get("model", "gpt-oss:20b"),
                 base_url=llm_config.get("base_url", "http://localhost:11434"),
                 num_ctx=llm_config.get("context_window", 8192),
+                # OLLAMA_TIMEOUT (default 300s), passed to the ollama httpx client
+                client_kwargs={"timeout": _limits(llm_config, 300.0)["timeout"]},
             )
 
         if provider == "gemini":
@@ -107,6 +138,7 @@ def get_langchain_llm(config: Any) -> Any:
             return _ChatGeminiNoAFC(
                 model=llm_config.get("model", "gemini-2.0-flash"),
                 temperature=llm_config.get("temperature", 0.1),
+                **_limits(llm_config),
                 **_kw(google_api_key=llm_config.get("api_key")),
             )
 
@@ -116,6 +148,7 @@ def get_langchain_llm(config: Any) -> Any:
                 azure_deployment=llm_config.get("engine") or llm_config.get("model", "gpt-4o-mini"),
                 api_version=llm_config.get("api_version", "2024-02-01"),
                 temperature=llm_config.get("temperature", 0.1),
+                **_limits(llm_config),
                 **_kw(
                     azure_endpoint=llm_config.get("azure_endpoint"),
                     api_key=llm_config.get("api_key"),
@@ -127,6 +160,7 @@ def get_langchain_llm(config: Any) -> Any:
             return ChatGroq(
                 model=llm_config.get("model", "llama-3.3-70b-versatile"),
                 temperature=llm_config.get("temperature", 0.1),
+                **_limits(llm_config),
                 **_kw(api_key=llm_config.get("api_key")),
             )
 
@@ -135,6 +169,7 @@ def get_langchain_llm(config: Any) -> Any:
             return ChatFireworks(
                 model=llm_config.get("model", "accounts/fireworks/models/llama-v3p3-70b-instruct"),
                 temperature=llm_config.get("temperature", 0.1),
+                **_limits(llm_config),
                 **_kw(api_key=llm_config.get("api_key")),
             )
 
@@ -162,6 +197,7 @@ def get_langchain_llm(config: Any) -> Any:
                 temperature=llm_config.get("temperature", 0.1),
                 vertexai=True,
                 location=llm_config.get("location", "us-central1"),
+                **_limits(llm_config),
                 **_kw(project=llm_config.get("project")),
             )
 
@@ -183,6 +219,7 @@ def get_langchain_llm(config: Any) -> Any:
                 api_key=api_key,
                 base_url=api_base,
                 default_headers=extra_headers or None,
+                **_limits(llm_config),
             )
 
         if provider == "litellm":
@@ -196,6 +233,7 @@ def get_langchain_llm(config: Any) -> Any:
             return ChatOpenAI(
                 model=llm_config.get("model", "local-model"),
                 temperature=llm_config.get("temperature", 0.1),
+                **_limits(llm_config),
                 **_kw(
                     api_key=llm_config.get("api_key"),
                     base_url=llm_config.get("api_base"),
@@ -212,6 +250,7 @@ def get_langchain_llm(config: Any) -> Any:
                 temperature=llm_config.get("temperature", 0.1),
                 api_key=llm_config.get("api_key", "local"),
                 base_url=api_base,
+                **_limits(llm_config),
             )
 
         if provider == "openrouter":
@@ -220,6 +259,7 @@ def get_langchain_llm(config: Any) -> Any:
                 model=llm_config.get("model", "openai/gpt-4o-mini"),
                 temperature=llm_config.get("temperature", 0.1),
                 base_url="https://openrouter.ai/api/v1",
+                **_limits(llm_config),
                 **_kw(api_key=llm_config.get("api_key")),
             )
 
@@ -229,9 +269,11 @@ def get_langchain_llm(config: Any) -> Any:
             provider,
         )
         from langchain_openai import ChatOpenAI
-        return ChatOpenAI(model="gpt-4o-mini")
+        return ChatOpenAI(model="gpt-4o-mini", timeout=DEFAULT_LLM_TIMEOUT,
+                          max_retries=DEFAULT_LLM_MAX_RETRIES)
 
     except Exception as e:
         logger.error("Failed to create LangChain LLM: %s", e)
         from langchain_openai import ChatOpenAI
-        return ChatOpenAI(model="gpt-4o-mini")
+        return ChatOpenAI(model="gpt-4o-mini", timeout=DEFAULT_LLM_TIMEOUT,
+                          max_retries=DEFAULT_LLM_MAX_RETRIES)

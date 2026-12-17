@@ -16,12 +16,24 @@ See ``li_graph_query_retriever.py`` for the LlamaIndex wrapper (Layer 1).
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Any, ClassVar, List, Optional, Self, Tuple
 
 from .query_guard import WriteQueryRefused, guard_graph, language_for_chain, read_only_queries
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_GRAPH_QA_TIMEOUT = 60.0
+
+
+def graph_qa_timeout(config: Any = None) -> float:
+    """GRAPH_QA_TIMEOUT (seconds, 0 = no limit) from ``config`` (AppSettings), else the default."""
+    value = getattr(config, "graph_qa_timeout", None) if config is not None else None
+    try:
+        return DEFAULT_GRAPH_QA_TIMEOUT if value is None else float(value)
+    except (TypeError, ValueError):
+        return DEFAULT_GRAPH_QA_TIMEOUT
 
 
 # ---------------------------------------------------------------------------
@@ -301,9 +313,12 @@ try:
             top_k: int = 5,
             include_intermediate: bool = True,
             source_files: Optional[List[str]] = None,
+            timeout: Optional[float] = DEFAULT_GRAPH_QA_TIMEOUT,
         ):
             super().__init__()
             self._chain = chain
+            # Seconds one async call may take (GRAPH_QA_TIMEOUT); None / 0 = no limit
+            self._timeout = timeout if timeout and timeout > 0 else None
             self._graph = graph
             self._top_k = top_k
             self._include_intermediate = include_intermediate
@@ -337,6 +352,7 @@ try:
                 top_k=top_k,
                 include_intermediate=include_intermediate_steps,
                 source_files=source_files,
+                timeout=graph_qa_timeout(config),
             )
 
         @classmethod
@@ -491,10 +507,21 @@ try:
                 return []
             try:
                 with read_only_queries():
-                    result = await self._chain.ainvoke({"query": query})
+                    # The classic QA chains have no async _call: ainvoke runs the sync chain in an
+                    # executor thread. A stalled LLM or graph request would hold the whole search, so
+                    # stop waiting after GRAPH_QA_TIMEOUT and let the other retrievers answer. (The
+                    # thread itself ends when the LLM client's own timeout fires.)
+                    call = self._chain.ainvoke({"query": query})
+                    result = await (asyncio.wait_for(call, self._timeout) if self._timeout else call)
                 return self._result_to_docs(result, query)
             except WriteQueryRefused as exc:
                 logger.warning("LCGraphQARetriever: %s", exc)
+                return []
+            except TimeoutError:
+                logger.warning(
+                    "LCGraphQARetriever: %s QA took longer than %ss (GRAPH_QA_TIMEOUT) -- left out of "
+                    "this search", type(self._graph).__name__, self._timeout,
+                )
                 return []
             except Exception as exc:
                 logger.error("LCGraphQARetriever async error: %s", exc, exc_info=True)
@@ -511,6 +538,7 @@ except ImportError as _lc_import_err:
 
 __all__ = [
     "LCGraphQARetriever",
+    "graph_qa_timeout",
     "_GRAPH_CHAIN_MAP",
     "_resolve_chain_key",
     "_build_qa_chain",
