@@ -2,6 +2,35 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2026-12-19]: Graph Q&A read-only guard fixes, Gremlin / Cosmos DB and Neptune fixes
+
+### Security
+
+- **Gremlin / Cosmos DB: relationship property keys went into the write query unescaped**, so
+  an extracted key could add traversal steps. Property keys must now be plain identifiers;
+  others are dropped.
+- **Neptune openCypher graph Q&A skipped the read-only check** (the chain used the unwrapped
+  graph object). The check now runs on the query actually sent.
+- **The read-only check could be bypassed** with comments (`g.V()./**/drop()`,
+  `s.name/**/= "x"`) and Groovy string interpolation. Comments now count as whitespace, GSQL
+  `+=` counts as a write, and Gremlin queries may only use read steps, predicates and plain strings.
+
+### Fixed
+
+- **Gremlin sorting:** the prompt now asks for `asc` / `desc` on Gremlin Server (TinkerPop 3.5
+  removed `incr` / `decr`) and keeps `incr` / `decr` for Cosmos DB, which accepts only those.
+- **Gremlin Q&A found nothing with uppercase entity types:** the prompt no longer shows
+  `hasLabel('Person')` and asks for labels copied exactly from the schema; the configured Cosmos
+  partition key property is hidden from the schema.
+- **Gremlin / Cosmos DB: entities with an apostrophe lost their relationships** (`O'Brien` was
+  stored as `O\'Brien`). Quotes are now escaped once.
+- **Neptune on t3 / t4g instances** (no statistics) can be used: node and edge labels come from a
+  sample when the statistics summary is unavailable.
+- **Graph tab:** Gremlin entities have types (colours); Neptune (LangChain) shows its graph, and
+  document-scoped graph facts work for it.
+- **`scripts/cleanup.py` on Cosmos DB, Windows:** no more `WinError 87`; waits for the drop to
+  finish and reports leftover vertices.
+
 ## [2026-12-16]: Python 3.15 support, 3.15t developer preview, LangChain timeouts, OpenArch doc-id fixes
 
 ### Changed

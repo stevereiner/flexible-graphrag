@@ -24,6 +24,57 @@ def _safe_label(s: str) -> str:
     return re.sub(r"[`\\]", "", str(s))
 
 
+# Labels sampled when the statistics summary is unavailable: enough for any test-size
+# graph; a label used only outside the sample is left out of the schema shown to the LLM
+_LABEL_SAMPLE = 10000
+
+
+def _statistics_disabled(exc: Exception) -> bool:
+    """Neptune's answer when statistics are off (t3 / t4g instances have none)."""
+    text = str(exc).lower()
+    return "statistics" in text and "disabled" in text
+
+
+if NEPTUNE_PG_AVAILABLE:
+
+    class _NeptuneGraphStatsFallback(NeptuneGraph):  # type: ignore[misc]
+        """NeptuneGraph that also works without Neptune statistics.
+
+        langchain-aws takes the node and edge labels from the statistics summary API,
+        and its constructor fails when statistics are disabled (t3 / t4g instance
+        classes).  The rest of its schema (relationship patterns, properties) already
+        comes from openCypher, so only the labels need another source: a sample of
+        nodes and edges.  Clusters with statistics still use the summary.
+        """
+
+        _fg_sampling_labels = False
+
+        def _get_labels(self):
+            try:
+                return super()._get_labels()
+            except Exception as exc:
+                if not _statistics_disabled(exc):
+                    raise
+            if not self._fg_sampling_labels:
+                self._fg_sampling_labels = True
+                logger.warning(
+                    "Neptune statistics are disabled on this cluster (t3 / t4g instance?): "
+                    "reading node and edge labels from a sample of %d nodes and %d edges",
+                    _LABEL_SAMPLE, _LABEL_SAMPLE,
+                )
+            rows = self.query(
+                f"MATCH (n) WITH n LIMIT {_LABEL_SAMPLE} UNWIND labels(n) AS l RETURN DISTINCT l AS label"
+            )
+            n_labels = [r["label"] for r in rows]
+            rows = self.query(
+                f"MATCH ()-[e]->() WITH e LIMIT {_LABEL_SAMPLE} RETURN DISTINCT type(e) AS label"
+            )
+            e_labels = [r["label"] for r in rows]
+            # langchain-aws puts labels into `...` in its schema queries
+            ok = lambda l: isinstance(l, str) and "`" not in l  # noqa: E731
+            return [l for l in n_labels if ok(l)], [l for l in e_labels if ok(l)]
+
+
 class _NeptuneGraphWithWrite:
     """
     Thin proxy around NeptuneGraph that adds add_graph_documents.
@@ -167,7 +218,7 @@ class NeptunePropertyGraphAdapter:
         secret_key = config.get("secret_key") or config.get("aws_secret_access_key")
         profile = config.get("credentials_profile_name")
 
-        _raw = NeptuneGraph(  # type: ignore[possibly-unbound]
+        _raw = _NeptuneGraphStatsFallback(  # type: ignore[possibly-unbound]
             host=config["host"],
             port=config.get("port", 8182),
             use_https=config.get("use_https", True),

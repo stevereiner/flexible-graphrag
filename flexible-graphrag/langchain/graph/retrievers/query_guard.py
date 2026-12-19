@@ -50,15 +50,24 @@ _NOISE = {
     "aql":     re.compile("|".join((_SQ, _DQ, _BT, r"´[^´]*´", _C_COMMENTS)), re.S),
     "surql":   re.compile("|".join((_SQ, _DQ, _BT, r"⟨[^⟩]*⟩", _C_COMMENTS, r"--[^\n]*", r"#[^\n]*")), re.S),
     "gsql":    re.compile("|".join((_SQ, _DQ, _C_COMMENTS, r"#[^\n]*")), re.S),
-    "gremlin": re.compile("|".join((_SQ, _DQ)), re.S),
+    # Gremlin runs as Groovy on TinkerPop servers: // and /* */ are comments there
+    "gremlin": re.compile("|".join((_SQ, _DQ, _C_COMMENTS)), re.S),
     # IRIs before '#' comments: <http://x/onto#label> is not a comment
     "sparql":  re.compile("|".join((r"'''.*?'''", r'""".*?"""', _SQ, _DQ,
                                     r"<[^<>\s\"{}|^`\\]*>", r"#[^\n]*")), re.S),
 }
 
+_COMMENT_START = ("//", "/*", "--", "#")
+
+
+def _blank(m: re.Match) -> str:
+    # A comment separates tokens like whitespace does ("s.name/**/= 1" is "s.name = 1",
+    # "g.V()./**/drop()" is "g.V().drop()"); a literal is still an operand
+    return " " if m.group(0).startswith(_COMMENT_START) else " 0 "
+
 
 def _strip(query: str, language: str) -> str:
-    return _NOISE[language].sub(" 0 ", query)
+    return _NOISE[language].sub(_blank, query)
 
 
 def _keywords(*words: str) -> re.Pattern:
@@ -96,22 +105,47 @@ _CYPHER_APOC_WRITES = re.compile(
     r"|atomic|lock|do|graph|systemdb|custom|nodes\.delete|util\.sleep)\b", re.I)
 
 _SURQL_UNSAFE = re.compile(r"\b(?:http|fn)::", re.I)
-# GSQL attribute assignment in ACCUM / POST-ACCUM: v.name = "x" (not ==, not @acc += 1)
-_GSQL_ASSIGN = re.compile(r"\b\w+\.\w+\s*=(?!=)")
+# GSQL attribute assignment in ACCUM / POST-ACCUM: v.name = "x", v.n += 1 (not ==, not s.@acc += 1)
+_GSQL_ASSIGN = re.compile(r"\b\w+\.\w+\s*(?:[-+*/|&]|<<)?=(?!=)")
 
 # Gremlin is run as a Groovy script on TinkerPop servers: steps that write, plus
-# anything that is not a plain traversal (closures, statements, assignments, classes).
+# anything that is not a plain traversal (closures, statements, assignments, classes,
+# slashy / dollar-slashy strings, method pointers, field access, line continuations).
 _GREMLIN_STEPS = re.compile(r"\.\s*(addV|addE|drop|property|mergeV|mergeE|sideEffect|io|call)\s*\(")
 _GREMLIN_GROOVY = re.compile(
-    r"[{};]|(?<![=!<>])=(?!=)|\bnew\b|\bclass\b|getClass|\bRuntime\b|\bSystem\b|\bThread\b"
+    r"[{};$/\\&@]|(?<![=!<>])=(?!=)|\bnew\b|\bclass\b|getClass|\bRuntime\b|\bSystem\b|\bThread\b"
     r"|\beval\b|\bexecute\b|\bimport\b|\bgraph\s*\.")
+# A quoted method name: g.V().'drop'() calls drop()
+_GREMLIN_QUOTED_CALL = re.compile(r"\.\s*0\s*\(")
+_IDENT = re.compile(r"(?<![\w$])[A-Za-z_]\w*")
+# Every name in a read traversal: read steps, predicates and enum tokens.  Groovy calls any
+# method by name (invokeMethod, getMetaClass, ...), so a blocklist of write steps is not enough.
+_GREMLIN_NAMES = frozenset("""
+    g __ V E out in both outE inE bothE outV inV bothV otherV
+    has hasLabel hasId hasKey hasValue hasNot is not where and or filter
+    values value valueMap elementMap propertyMap properties label id key element
+    path simplePath cyclicPath select project by as from to
+    limit range skip tail order dedup count sum max min mean
+    group groupCount fold unfold coalesce optional union choose option
+    repeat times until emit loops local constant identity math aggregate store cap barrier
+    sample coin match map flatMap index inject concat asString toLower toUpper length trim
+    lTrim rTrim split substring format reverse asDate dateAdd dateDiff conjoin product
+    combine difference disjunct intersect merge all any none
+    toList toSet next hasNext tryNext iterate explain profile timeLimit fail
+    P TextP T Order Column Scope Pop
+    eq neq lt lte gt gte inside outside between within without
+    containing notContaining startingWith notStartingWith endingWith notEndingWith regex notRegex
+    asc desc shuffle incr decr keys global first last mixed
+    true false null
+""".split())
 
 
 def write_reason(query: Any, language: str) -> Optional[str]:
     """Return why *query* is not a read-only query, or ``None`` if it is."""
     if hasattr(query, "content"):
         query = query.content
-    text = _strip(str(query or ""), language if language in _NOISE else "cypher")
+    query = str(query or "")
+    text = _strip(query, language if language in _NOISE else "cypher")
 
     if language == "gremlin":
         m = _GREMLIN_STEPS.search(text)
@@ -120,7 +154,18 @@ def write_reason(query: Any, language: str) -> Optional[str]:
         if not text.lstrip().startswith("g."):
             return "query is not a traversal starting with g."
         m = _GREMLIN_GROOVY.search(text)
-        return f"{m.group(0).strip()!r} outside a traversal" if m else None
+        if m:
+            return f"{m.group(0).strip()!r} outside a traversal"
+        if _GREMLIN_QUOTED_CALL.search(text):
+            return "quoted method name"
+        # A double-quoted Groovy string is a GString: "${...}" and "$x.y" run code
+        for m in _NOISE["gremlin"].finditer(query):
+            if m.group(0).startswith('"') and "$" in m.group(0):
+                return "Groovy string interpolation"
+        for m in _IDENT.finditer(text):
+            if m.group(0) not in _GREMLIN_NAMES:
+                return f"{m.group(0)!r} is not a read traversal step"
+        return None
 
     m = _WRITES.get(language, _WRITES["cypher"]).search(text)
     if m:
@@ -148,6 +193,15 @@ def refuse_writes(query: Any, language: str) -> None:
     reason = write_reason(query, language)
     if reason:
         raise WriteQueryRefused(f"Graph Q&A only runs read queries; refused {language} query ({reason})")
+
+
+def refuse_writes_in_graph_qa(query: Any, language: str) -> None:
+    """``refuse_writes`` inside ``read_only_queries()``; a no-op outside it (ingest).
+
+    For a chain that queries a graph object other than the one ``guard_graph`` wrapped.
+    """
+    if _READ_ONLY.get():
+        refuse_writes(query, language)
 
 
 # ---------------------------------------------------------------------------

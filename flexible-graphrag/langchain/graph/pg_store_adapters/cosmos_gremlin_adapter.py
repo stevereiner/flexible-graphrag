@@ -8,6 +8,9 @@ from typing import Any, Dict, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
+# Graph property keys written into Groovy .property('<key>', ...) steps
+_PROPERTY_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
 try:
     from langchain_community.graphs import GremlinGraph
     # langchain-community < 0.4 used CosmosDBGremlinGraph (renamed to GremlinGraph in 0.4+):
@@ -325,7 +328,8 @@ class CosmosDBGremlinAdapter:
         This patch also rewrites the structured_schema['vertice_props'] dict in-place
         so future calls to get_structured_schema are also clean.
         """
-        _internal = self._INTERNAL_PROPS
+        # plus the configured Cosmos partition key property (e.g. myPartitionKey)
+        _internal = self._INTERNAL_PROPS | ({self._partition_key_prop} if self._partition_key_prop else set())
         _orig_refresh = self.lc_graph.refresh_schema
 
         def _filtered_refresh() -> None:
@@ -376,37 +380,54 @@ class CosmosDBGremlinAdapter:
             "[": "(", "]": ")", "@": "-",
         })
 
-        def _esc(v: Any) -> str:
-            # Sanitise the value: replace Cosmos-forbidden chars, then escape
-            # single quotes for the Groovy string literal.
-            return str(v).translate(_COSMOS_FORBIDDEN).replace("'", r"\'")
+        def _clean(v: Any) -> str:
+            # Replace Cosmos-forbidden chars only.  Quotes are escaped once, where each
+            # query is built: by the patched build_vertex_query for vertices and by
+            # _edge_query for edges (escaping here as well stored O'Brien as O\'Brien,
+            # and the edge query, looking for O'Brien, then never found the vertex).
+            return str(v).translate(_COSMOS_FORBIDDEN)
+
+        def _q(v: Any) -> str:
+            # Body of a single-quoted Groovy string
+            return str(v).replace("\\", "\\\\").replace("'", r"\'")
 
         _pk_prop = self._partition_key_prop   # e.g. "partitionKey", or None for local TinkerPop
         _pk_val  = self._partition_key_value  # fixed value — keeps all vertices in one partition
 
+        def _keep_key(k: Any) -> bool:
+            # Property keys are LLM-extracted (relationship_properties / node_properties are
+            # only a hint to the model) and go into the Groovy script as .property('<key>', ...):
+            # keep plain identifiers only, drop the rest
+            if isinstance(k, str) and _PROPERTY_KEY_RE.match(k):
+                return True
+            logger.warning("CosmosDBGremlin: dropping property with unsafe key %r", k)
+            return False
+
         def _safe_node(n: _N) -> _N:
             props = {}
             for k, v in n.properties.items():
+                if not _keep_key(k):
+                    continue
                 if k == "ref_doc_id":
                     # Hash the ref_doc_id: Cosmos Gremlin rejects backslashes and other
                     # special path characters in property values, even when escaped.
                     props[k] = _safe_ref_doc_id(str(v))
                 else:
-                    props[k] = _esc(v)
+                    props[k] = _clean(v)
             # Cosmos DB partition key: inject a fixed value so all vertices land in the same
             # logical partition. Using a fixed value avoids cross-partition graph traversals,
             # which occur whenever a query touches vertices of different types.
             # Without this, Cosmos rejects every vertex write with "partition key has value null".
             if _pk_prop and _pk_prop not in props:
-                props[_pk_prop] = _esc(_pk_val)
+                props[_pk_prop] = _clean(_pk_val)
             return _N(
-                id=_esc(n.id),
-                type=_esc(n.type),
+                id=_clean(n.id),
+                type=_clean(n.type),
                 properties=props,
             )
 
         def _safe_rel(r: _R, doc_key: Optional[str]) -> _R:
-            props = {k: _esc(v) for k, v in r.properties.items()}
+            props = {k: _clean(v) for k, v in r.properties.items() if _keep_key(k)}
             if doc_key:
                 # The (hashed) document id on every edge: removal and scoped questions
                 # find a document's facts by it -- an entity vertex is shared and keeps only
@@ -415,7 +436,7 @@ class CosmosDBGremlinAdapter:
             return _R(
                 source=_safe_node(r.source),
                 target=_safe_node(r.target),
-                type=_esc(r.type),
+                type=_clean(r.type),
                 properties=props,
             )
 
@@ -435,13 +456,14 @@ class CosmosDBGremlinAdapter:
         # its property steps then land on the target vertex (choose(...) returns it), so one
         # relationship two documents produce kept only the first one's doc_id: removing that
         # document took it from the other too. Reuse only this document's copy, and put the
-        # properties (all escaped by _safe_rel) on the edge it creates.
+        # properties (identifier keys from _safe_rel, values escaped here) on the edge it creates.
         def _edge_query(rel: _R) -> str:
             key = rel.properties.get("doc_id")
-            props = "".join(f".property('{k}', '{v}')" for k, v in rel.properties.items())
-            match = f"__.inE('{rel.type}').where(outV().as('a'))" + (f".has('doc_id', '{key}')" if key else "")
-            return (f"g.V().has('id','{rel.source.id}').as('a').V().has('id','{rel.target.id}').as('b')"
-                    f".choose({match}, __.identity(), __.addE('{rel.type}').from('a').to('b'){props})")
+            etype = _q(rel.type)
+            props = "".join(f".property('{_q(k)}', '{_q(v)}')" for k, v in rel.properties.items())
+            match = f"__.inE('{etype}').where(outV().as('a'))" + (f".has('doc_id', '{_q(key)}')" if key else "")
+            return (f"g.V().has('id','{_q(rel.source.id)}').as('a').V().has('id','{_q(rel.target.id)}').as('b')"
+                    f".choose({match}, __.identity(), __.addE('{etype}').from('a').to('b'){props})")
 
         self.lc_graph.build_edge_query = _edge_query
 

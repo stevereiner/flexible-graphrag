@@ -229,3 +229,43 @@ def test_prune_keeps_doc_ids_when_documents_dropped():
         os.environ.pop("JOB_RETENTION_MINUTES")
     assert "documents" not in st and st["doc_ids"] == ["c:a"]
     assert "doc_ids" not in public_view(st)
+
+
+class FakeLCGraph:
+    """LangChain graph whose store writes no MENTIONS links (Neptune, Memgraph)."""
+
+    def __init__(self):
+        self.queries = []
+
+    def query(self, q, params=None):
+        self.queries.append(q)
+        if "MENTIONS" in q:
+            return []
+        return [{"a_id": "Acme Corporation", "a_labels": ["COMPANY", "__Entity__"], "rel": "BASED_IN",
+                 "b_id": "Austin", "b_labels": ["LOCATION", "__Entity__"], "doc_id": "c:\\doc1"}]
+
+
+def lc_system(kind, graph):
+    return SimpleNamespace(
+        config=SimpleNamespace(pg_graph_db=kind, graph_backend="langchain"),
+        graph_index=None,
+        pg_adapter=SimpleNamespace(is_langchain=lambda: True, get_lc_graph=lambda: graph,
+                                   _store_adapter=SimpleNamespace()),
+    )
+
+
+def test_neptune_lc_falls_back_to_entity_doc_ids_with_types():
+    graph = FakeLCGraph()
+    out = graph_view.subgraph(lc_system("neptune", graph), ["c:\\doc1"])
+    types = {n["label"]: n["type"] for n in out["nodes"]}
+    assert types == {"Acme Corporation": "COMPANY", "Austin": "LOCATION"}
+    assert len(out["edges"]) == 1
+    assert "MENTIONS" in graph.queries[0] and "a.ref_doc_id IN" in graph.queries[1]
+    assert "'c:\\\\doc1'" in graph.queries[1]  # backslash escaped in the query text
+
+
+def test_neptune_scoped_facts_use_the_cypher_queries():
+    from scope_filter import ScopedLCGraphRetriever
+
+    assert {"neptune", "neptune_analytics"} <= graph_view._LC_CYPHER
+    assert {"neptune", "neptune_analytics"} <= ScopedLCGraphRetriever._CYPHER

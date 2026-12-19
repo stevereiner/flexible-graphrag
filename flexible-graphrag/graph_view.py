@@ -46,7 +46,8 @@ def _is_doc_meta(key: str) -> bool:
     return k in _DOC_META or k.startswith("file_") or (k.endswith("_id") and k != "id")
 
 _PARAM_CYPHER = {"neo4j", "memgraph", "falkordb", "neptune", "neptune_analytics"}
-_LC_CYPHER = {"neo4j", "memgraph", "falkordb", "arcadedb", "apache_age", "hugegraph"}
+_LC_CYPHER = {"neo4j", "memgraph", "falkordb", "arcadedb", "apache_age", "hugegraph",
+              "neptune", "neptune_analytics"}
 
 MAX_LIMIT = 5000
 CHUNK_TEXT_MAX = 4000  # characters of a chunk's text sent for the details panel
@@ -424,6 +425,14 @@ def _lc_rows(system, doc_ids, node_id, limit):
                 "RETURN coalesce(a.name, a.id) AS a_id, labels(a) AS a_labels, "
                 "type(r) AS rel, coalesce(b.name, b.id) AS b_id, labels(b) AS b_labels, "
                 f"coalesce(d.ref_doc_id, d.doc_id) AS doc_id LIMIT {int(limit)}")
+            if not rows:
+                # No source nodes (Neptune and Memgraph LangChain writes have none): relationships
+                # whose two entities carry a scope doc id, as scope_filter.py's fallback does
+                rows = graph.query(
+                    f"MATCH (a)-[r]->(b) WHERE a.ref_doc_id IN {ids} AND b.ref_doc_id IN {ids} {node}"
+                    "RETURN coalesce(a.name, a.id) AS a_id, labels(a) AS a_labels, "
+                    "type(r) AS rel, coalesce(b.name, b.id) AS b_id, labels(b) AS b_labels, "
+                    f"a.ref_doc_id AS doc_id LIMIT {int(limit)}")
             if rows and isinstance(rows[0], (list, tuple)):  # FalkorDBGraph: rows as lists
                 cols = ("a_id", "a_labels", "rel", "b_id", "b_labels", "doc_id")
                 rows = [dict(zip(cols, r)) for r in rows]
@@ -440,9 +449,39 @@ def _lc_rows(system, doc_ids, node_id, limit):
     return [f for f in out if node_id is None or node_id in (f[0]["id"], f[2]["id"])][:limit]
 
 
+def _gremlin_str(v: Any) -> str:
+    """Body of a single-quoted Groovy string (ids come from documents)."""
+    return str(v).replace("\\", "\\\\").replace("'", "\\'")
+
+
+def _gremlin_entity_types(system, ids) -> Dict[str, List[str]]:
+    """{vertex id: [vertex label]} from Cosmos DB / Gremlin Server, 100 ids per query."""
+    adapter = getattr(system, "pg_adapter", None)
+    graph = adapter.get_lc_graph() if adapter is not None else None
+    if graph is None:
+        return {}
+    out: Dict[str, List[str]] = {}
+    ids = sorted(str(i) for i in ids if i not in (None, ""))
+    for i in range(0, len(ids), 100):
+        within = ", ".join(f"'{_gremlin_str(v)}'" for v in ids[i:i + 100])
+        rows = graph.query(f"g.V().has('id', within({within}))"
+                           ".project('id', 'label').by('id').by(label)")
+        for r in rows or []:
+            if isinstance(r, dict) and r.get("id") is not None and r.get("label"):
+                out[str(r["id"])] = [str(r["label"])]
+    return out
+
+
 def _lc_entity_types(system, kind: str, ids) -> Dict[str, List[str]]:
     """{entity id: [type]} for stores whose relationship rows carry no type: TigerGraph keeps it
-    in the vertex's node_type attribute. Empty (one colour) for any other store or on failure."""
+    in the vertex's node_type attribute, Gremlin (Cosmos DB / Gremlin Server) in the vertex
+    label. Empty (one colour) for any other store or on failure."""
+    if kind == "cosmos_gremlin" and ids:
+        try:
+            return _gremlin_entity_types(system, ids)
+        except Exception as e:
+            logger.info(f"[graph view({kind})] entity types not available: {e}")
+            return {}
     if kind != "tigergraph" or not ids:
         return {}
     try:

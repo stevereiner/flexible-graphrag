@@ -4,6 +4,8 @@ import logging
 import re as _re
 from typing import Any
 
+from ..query_guard import refuse_writes_in_graph_qa
+
 _logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -406,6 +408,9 @@ def build_opencypher_neptune(graph: Any, llm: Any, include_intermediate: bool, c
         if rewritten != cypher:
             _logger.debug("Neptune: rewrote toLower equality to CONTAINS")
         _logger.debug("Neptune Cypher: %s", rewritten)
+        # The chain queries this unwrapped object, not the proxy LCGraphQARetriever
+        # guarded, so the read-only check runs here (on the query that is sent)
+        refuse_writes_in_graph_qa(rewritten, "cypher")
         return _original_neptune_query(rewritten, *args, **kwargs)
 
     # Stamp the original so subsequent calls can find it (avoids re-wrap recursion).

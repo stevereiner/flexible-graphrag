@@ -1268,6 +1268,11 @@ def cleanup_graph_store():
             password = config.get('password', '')
             print(f"  Connecting to Cosmos DB Gremlin: {url}")
             try:
+                if sys.platform == "win32":
+                    import asyncio
+                    # gremlin-python fails on the default Proactor loop on Windows
+                    # (OSError WinError 87); langchain's GremlinGraph switches the same way
+                    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
                 from gremlin_python.driver import client as gremlin_client, serializer
                 gc = gremlin_client.Client(
                     url, 'g',
@@ -1275,10 +1280,20 @@ def cleanup_graph_store():
                     password=password,
                     message_serializer=serializer.GraphSONSerializersV2d0(),
                 )
-                result = gc.submitAsync("g.V().drop()").result()
-                gc.close()
+                try:
+                    # .all().result() waits for the drop to finish (submitAsync().result()
+                    # returned once the request was sent, and close() could cut it short)
+                    gc.submit("g.V().drop()").all().result()
+                    remaining = gc.submit("g.V().count()").all().result()
+                finally:
+                    gc.close()
+                left = remaining[0] if remaining else 0
                 print("  Dropped all vertices (and their edges)")
-                print("  Graph store cleanup: SUCCESS")
+                if left:
+                    print(f"  WARNING: {left} vertices remain (large graph?) -- run cleanup again")
+                    print("  Graph store cleanup: PARTIAL")
+                else:
+                    print("  Graph store cleanup: SUCCESS")
             except Exception as e:
                 print(f"  Cosmos DB Gremlin cleanup: FAILED - {e}")
                 import traceback; traceback.print_exc()

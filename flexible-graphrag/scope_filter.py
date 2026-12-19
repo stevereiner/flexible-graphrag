@@ -368,7 +368,8 @@ class ScopedLCGraphRetriever(BaseRetriever):
     question.
     """
 
-    _CYPHER = {"neo4j", "memgraph", "falkordb", "arcadedb", "apache_age", "hugegraph"}
+    _CYPHER = {"neo4j", "memgraph", "falkordb", "arcadedb", "apache_age", "hugegraph",
+               "neptune", "neptune_analytics"}
 
     def __init__(self, system, doc_ids: Iterable[str], top_k: int = 10) -> None:
         self._system = system
