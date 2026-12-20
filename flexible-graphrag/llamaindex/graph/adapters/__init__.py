@@ -7,6 +7,7 @@ ladybug_adapter            LlamaIndexLadybugAdapter
 falkordb_adapter           LlamaIndexFalkorDBAdapter
 arcadedb_adapter           LlamaIndexArcadeDBAdapter
 memgraph_adapter           LlamaIndexMemgraphAdapter
+hydradb_adapter            LlamaIndexHydraDBAdapter
 nebula_adapter             LlamaIndexNebulaAdapter
 neptune_adapter            LlamaIndexNeptuneAdapter
 neptune_analytics_adapter  LlamaIndexNeptuneAnalyticsAdapter

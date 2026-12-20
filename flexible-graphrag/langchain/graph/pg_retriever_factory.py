@@ -81,7 +81,7 @@ def build_langchain_pg_retriever(config: "AppSettings", source_files=None, lc_gr
             "apache_age", "cosmos_gremlin", "spanner", "surrealdb",
             # Embedded stores — prefer the pre-opened lc_graph when passed in,
             # but can also open a fresh connection from the factory.
-            "ladybug",
+            "ladybug", "hydradb",
         }
         _COMMUNITY_STORES = {
             "neo4j", "memgraph", "falkordb",

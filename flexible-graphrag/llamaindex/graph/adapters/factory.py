@@ -62,6 +62,10 @@ def create_graph_store(
         from llamaindex.graph.adapters.memgraph_adapter import LlamaIndexMemgraphAdapter
         return LlamaIndexMemgraphAdapter(config, embed_dim)
 
+    if db_type == PropertyGraphType.HYDRADB:
+        from llamaindex.graph.adapters.hydradb_adapter import LlamaIndexHydraDBAdapter
+        return LlamaIndexHydraDBAdapter(config, embed_dim)
+
     if db_type == PropertyGraphType.NEBULA:
         from llamaindex.graph.adapters.nebula_adapter import LlamaIndexNebulaAdapter
         return LlamaIndexNebulaAdapter(config, embed_dim)
