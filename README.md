@@ -514,6 +514,15 @@ Set `PG_GRAPH_DB` to select the store and `GRAPH_BACKEND=llamaindex` or `langcha
     MEMGRAPH_GRAPH_DB_CONFIG={"url": "bolt://localhost:7687", "username": "", "password": ""}
     ```
 
+- **HydraDB**: Object-store-native OpenCypher property graph over Bolt (`neo4j` driver). Pair it with a separate vector store and BM25/Elasticsearch/OpenSearch; HydraDB has no native vector or fulltext indexes.
+  - Configuration:
+    ```bash
+    PG_GRAPH_DB=hydradb
+    HYDRADB_URL=bolt://127.0.0.1:7687
+    HYDRADB_TOKEN=local-development-token-32-bytes
+    HYDRADB_DATABASE=default
+    ```
+
 - **NebulaGraph**: Distributed graph database for large-scale data with horizontal scalability
   - Dashboard: NebulaGraph Studio (http://localhost:7001)
   - Configuration:

@@ -86,6 +86,21 @@ PG_GRAPH_DB=memgraph
 MEMGRAPH_GRAPH_DB_CONFIG={"url": "bolt://localhost:7687", "username": "", "password": ""}
 ```
 
+### HydraDB
+
+Object-store-native OpenCypher property graph. Connects over Bolt with the `neo4j` Python driver. Vector search and fulltext stay in the separate vector and search stores.
+
+HydraDB accepts a subset of Cypher: directed typed relationships, explicit property projections, and MERGE on integer ids. This adapter maps LlamaIndex string ids to those integers.
+
+```env
+PG_GRAPH_DB=hydradb
+HYDRADB_URL=bolt://127.0.0.1:7687
+HYDRADB_TOKEN=local-development-token-32-bytes
+HYDRADB_DATABASE=default
+# HYDRADB_CELL_ID=
+#HYDRADB_GRAPH_DB_CONFIG={"url": "bolt://127.0.0.1:7687", "token": "local-development-token-32-bytes", "database": "default"}
+```
+
 ### NebulaGraph
 
 Distributed graph database for large-scale data.

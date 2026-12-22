@@ -75,6 +75,7 @@ DB_NAME_MAP = {
     "neptune": "Neptune",
     "neptune_analytics": "Neptune Analytics",
     "memgraph": "Memgraph",
+    "hydradb": "HydraDB",
     "arcadedb": "ArcadeDB",
     "arangodb": "ArangoDB",
     "apache_age": "Apache AGE",

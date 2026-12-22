@@ -12,6 +12,7 @@ All supported database types — property graph, RDF triple stores, vector, sear
 - [FalkorDB](../CONFIGURATION/CONFIG-PROPERTY-GRAPH.md#falkordb) — GraphBLAS
 - [Ladybug](../CONFIGURATION/CONFIG-PROPERTY-GRAPH.md#ladybug) — embedded, single-file
 - [Memgraph](../CONFIGURATION/CONFIG-PROPERTY-GRAPH.md#memgraph) — streaming graph
+- [HydraDB](../CONFIGURATION/CONFIG-PROPERTY-GRAPH.md#hydradb) — object-store OpenCypher over Bolt
 - [NebulaGraph](../DATABASES/GRAPH-DATABASES/NEBULA-SETUP.md) — distributed
 - [Amazon Neptune](../DATABASES/GRAPH-DATABASES/NEPTUNE-SETUP.md) — AWS managed (property graph)
 - Amazon Neptune Analytics — serverless graph analytics
