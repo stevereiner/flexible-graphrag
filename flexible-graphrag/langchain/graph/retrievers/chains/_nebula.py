@@ -3,6 +3,8 @@
 import logging
 from typing import Any
 
+from ..query_guard import base_query, refuse_writes_in_graph_qa
+
 _logger = logging.getLogger(__name__)
 
 
@@ -159,7 +161,7 @@ nGQL query:"""
     # and convert column-oriented result dict to row-oriented list so that
     # CYPHER_QA_PROMPT receives [{'name': 'Alice'}, ...] instead of
     # {'name': ['Alice', 'Bob', ...]}, which confuses the synthesis LLM.
-    _nebula_orig_query = graph.query
+    _nebula_orig_query = base_query(graph)
 
     def _col_to_rows(d: dict) -> list:
         if not isinstance(d, dict) or not d:
@@ -185,6 +187,8 @@ nGQL query:"""
             _logger.debug("NebulaGraph: rewrote edge property access: %r -> %r", ngql, fixed)
             ngql = fixed
         _logger.info("NebulaGraph generated nGQL:\n%s", ngql)
+        # Check the rewritten text: the guard in front of this wrapper saw the original
+        refuse_writes_in_graph_qa(ngql, "ngql")
         result = _nebula_orig_query(ngql, *args, **kwargs)
         rows = _col_to_rows(result)
         _logger.info("NebulaGraph nGQL result (%d rows): %r", len(rows) if isinstance(rows, list) else 1, rows)

@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2026-12-22]: Graph Q&A read-only check runs on the rewritten query
+
+### Security
+
+- **Graph Q&A (LangChain backend): the read-only check ran before the chain rewrote the query**
+  (Neo4j, Memgraph, ArcadeDB, NebulaGraph). A rewrite could change what a comment covered, so a
+  generated query that passed the check could still write (`CREATE`, `DELETE`, `LOAD CSV`). The
+  check now runs on the exact text sent, including the Neo4j retry after an `ORDER BY` syntax error.
+  Rebuilding the retriever (every ingest) no longer stacks another clean-up layer on the last one.
+
+### Changed
+
+- **GraphDB graph Q&A:** a generated SPARQL query that GraphDB rejects (HTTP 4xx, e.g. the model
+  wrote Cypher) is now a one-line warning instead of an `ERROR` with two tracebacks; the details
+  stay at DEBUG.
+
 ## [2026-12-19]: Graph Q&A read-only guard fixes, Gremlin / Cosmos DB and Neptune fixes
 
 ### Security

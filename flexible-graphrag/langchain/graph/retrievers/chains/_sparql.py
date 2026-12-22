@@ -14,7 +14,7 @@ _logger = logging.getLogger(__name__)
 # ---------------------------------------------------------------------------
 from rdf.kg_to_rdf_converter import DEFAULT_BASE_NS, DEFAULT_ONTO_NS
 
-from ..query_guard import refuse_writes
+from ..query_guard import GeneratedQueryFailed, refuse_writes
 
 _KG_NS   = DEFAULT_BASE_NS.rstrip("/") + "/"        # entity instance namespace
 _KG_URI  = DEFAULT_BASE_NS.rstrip("/")              # named-graph URI (no trailing slash)
@@ -577,9 +577,22 @@ def build_sparql_graphdb(graph: Any, llm: Any, include_intermediate: bool, commo
                     _logger.debug("Sample row fields=%s values=%s", rows[0]._fields, list(rows[0]))
                 return rows
             except _requests.HTTPError as e:
+                status = e.response.status_code
+                if 400 <= status < 500:
+                    # The model wrote a query GraphDB can't parse: an expected bad answer,
+                    # reported as one warning line by LCGraphQARetriever
+                    _logger.debug(
+                        "GraphDB HTTP %s executing SPARQL:\n%s\nQuery:\n%s",
+                        status, e.response.text[:500], query,
+                    )
+                    first_line = (e.response.text or "").strip().splitlines()[:1]
+                    raise GeneratedQueryFailed(
+                        f"GraphDB rejected the generated SPARQL (HTTP {status}"
+                        + (f": {first_line[0][:160]}" if first_line else "") + ")"
+                    ) from e
                 _logger.error(
                     "GraphDB HTTP %s executing SPARQL:\n%s\nQuery:\n%s",
-                    e.response.status_code, e.response.text[:500], query,
+                    status, e.response.text[:500], query,
                 )
                 raise ValueError("Failed to execute the generated SPARQL query.") from e
             except Exception as e:

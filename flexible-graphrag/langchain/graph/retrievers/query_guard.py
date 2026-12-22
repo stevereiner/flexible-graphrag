@@ -16,6 +16,13 @@ comments.  ``refuse_writes`` raises ``WriteQueryRefused`` for it.
 ``guard_graph(graph, language)`` wraps a graph object's ``query`` (and SPARQL
 ``update``) so the check runs only inside ``read_only_queries()``: the same
 graph object is shared with ingest, which must keep writing.
+
+The check must read the exact text the database receives.  A chain that
+rewrites the query (code-fence stripping, ORDER BY / toLower / UNION fix-ups)
+calls ``refuse_writes_in_graph_qa`` on the rewritten text right before it sends
+it: a rewrite can change what a comment or string covers, so a query that
+passed before the rewrite may write after it.  Such a chain wraps
+``base_query(graph)``, not the current ``graph.query``, so rebuilds don't stack.
 """
 from __future__ import annotations
 
@@ -33,6 +40,10 @@ _READ_ONLY: contextvars.ContextVar[bool] = contextvars.ContextVar("fg_graph_qa_r
 
 class WriteQueryRefused(ValueError):
     """A generated graph Q&A query would change the database."""
+
+
+class GeneratedQueryFailed(ValueError):
+    """The database rejected a generated graph Q&A query (bad model output, not a server fault)."""
 
 
 # ---------------------------------------------------------------------------
@@ -231,11 +242,13 @@ def guard_graph(graph: Any, language: str) -> None:
 
     Outside that block (ingest, schema refresh, scoped facts) the graph behaves as before.
     """
-    if graph is None or getattr(graph, "_fg_read_only_guard", None):
+    if graph is None:
         return
     for name in ("query", "update"):
         orig = getattr(graph, name, None)
-        if not callable(orig):
+        # Marked per function, not per graph: a chain rebuild installs a new clean-up
+        # wrapper as graph.query, and that new function must be guarded again
+        if not callable(orig) or getattr(orig, "_fg_read_only_guard", None):
             continue
 
         def guarded(q: Any = None, *args: Any, _orig: Any = orig, _name: str = name, **kwargs: Any) -> Any:
@@ -245,19 +258,41 @@ def guard_graph(graph: Any, language: str) -> None:
                 refuse_writes(q, language)
             return _orig(q, *args, **kwargs)
 
+        wrapped = functools.wraps(orig)(guarded)
+        wrapped._fg_read_only_guard = language  # type: ignore[attr-defined]
         try:
-            object.__setattr__(graph, name, functools.wraps(orig)(guarded))
+            object.__setattr__(graph, name, wrapped)
         except (AttributeError, TypeError) as exc:
             logger.warning("Could not add the read-only guard to %s.%s: %s", type(graph).__name__, name, exc)
             return
-    object.__setattr__(graph, "_fg_read_only_guard", language)
+
+
+def base_query(graph: Any) -> Any:
+    """``graph.query`` as it was before any graph Q&A chain wrapped it.
+
+    Chain builders replace ``graph.query`` with a clean-up wrapper, and every ingest
+    rebuilds the chain. Wrapping the current ``graph.query`` again would stack each
+    rebuild's clean-up (and the guard around it) on the previous one; wrapping the
+    function saved here keeps one layer.
+    """
+    base = getattr(graph, "_fg_base_query", None)
+    if base is None:
+        base = graph.query
+        try:
+            object.__setattr__(graph, "_fg_base_query", base)
+        except (AttributeError, TypeError):
+            pass
+    return base
 
 
 __all__ = [
     "WriteQueryRefused",
+    "GeneratedQueryFailed",
     "write_reason",
     "refuse_writes",
     "read_only_queries",
     "language_for_chain",
     "guard_graph",
+    "base_query",
+    "refuse_writes_in_graph_qa",
 ]

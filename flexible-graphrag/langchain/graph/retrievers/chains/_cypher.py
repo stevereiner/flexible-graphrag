@@ -4,7 +4,7 @@ import logging
 import re as _re
 from typing import Any
 
-from ..query_guard import refuse_writes_in_graph_qa
+from ..query_guard import base_query, refuse_writes_in_graph_qa
 
 _logger = logging.getLogger(__name__)
 
@@ -501,7 +501,7 @@ def build_cypher_arcadedb(graph: Any, llm: Any, include_intermediate: bool, comm
 
     # Apply the same query rewrites as Neo4j so typo'd exact-equality queries
     # still work when the LLM ignores the CONTAINS instruction.
-    _original_query = graph.query
+    _original_query = base_query(graph)
 
     def _sanitized_query(cypher: str, *args, **kwargs):
         cypher = _strip_code_fences(cypher)
@@ -511,6 +511,8 @@ def build_cypher_arcadedb(graph: Any, llm: Any, include_intermediate: bool, comm
             _logger.debug("ArcadeDB: rewrote toLower equality to CONTAINS")
             cypher = rewritten
         _logger.debug("ArcadeDB Cypher: %s", cypher)
+        # Check the rewritten text: the guard in front of this wrapper saw the original
+        refuse_writes_in_graph_qa(cypher, "cypher")
         return _original_query(cypher, *args, **kwargs)
 
     graph.query = _sanitized_query
@@ -535,7 +537,13 @@ def build_cypher_neo4j(graph: Any, llm: Any, include_intermediate: bool, common:
     except ImportError:
         from langchain_community.chains.graph_qa.cypher import GraphCypherQAChain
 
-    _original_query = graph.query
+    _base_query = base_query(graph)
+
+    def _original_query(cypher: str, *args, **kwargs):
+        # Every send checks the text actually sent: the fix-ups below (and the
+        # ORDER BY retry) rewrite the query after the guard in front of this wrapper
+        refuse_writes_in_graph_qa(cypher, "cypher")
+        return _base_query(cypher, *args, **kwargs)
 
     _ORDER_BY_RE = _re.compile(r'\s*ORDER\s+BY\s+[^\n;]+', _re.IGNORECASE)
 
@@ -706,7 +714,12 @@ def build_cypher_memgraph(graph: Any, llm: Any, include_intermediate: bool, comm
     """Memgraph Cypher chain — same treatment as Neo4j."""
     from langchain_community.chains.graph_qa.cypher import GraphCypherQAChain as _MGChain
 
-    _mg_original_query = graph.query
+    _mg_base_query = base_query(graph)
+
+    def _mg_original_query(cypher: str, *args, **kwargs):
+        # Check the rewritten text: the guard in front of this wrapper saw the original
+        refuse_writes_in_graph_qa(cypher, "cypher")
+        return _mg_base_query(cypher, *args, **kwargs)
 
     def _mg_sanitized_query(cypher: str, *args, **kwargs):
         cypher = _fix_cypher_spaced_properties(cypher)

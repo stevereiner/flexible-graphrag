@@ -20,7 +20,7 @@ import asyncio
 import logging
 from typing import Any, ClassVar, List, Optional, Self, Tuple
 
-from .query_guard import WriteQueryRefused, guard_graph, language_for_chain, read_only_queries
+from .query_guard import GeneratedQueryFailed, WriteQueryRefused, guard_graph, language_for_chain, read_only_queries
 
 logger = logging.getLogger(__name__)
 
@@ -492,6 +492,10 @@ try:
             except WriteQueryRefused as exc:
                 logger.warning("LCGraphQARetriever: %s", exc)
                 return []
+            except GeneratedQueryFailed as exc:
+                logger.warning("LCGraphQARetriever: %s -- left out of this search", exc)
+                logger.debug("LCGraphQARetriever: generated query failed", exc_info=True)
+                return []
             except Exception as exc:
                 logger.error("LCGraphQARetriever error: %s", exc, exc_info=True)
                 return []
@@ -516,6 +520,10 @@ try:
                 return self._result_to_docs(result, query)
             except WriteQueryRefused as exc:
                 logger.warning("LCGraphQARetriever: %s", exc)
+                return []
+            except GeneratedQueryFailed as exc:
+                logger.warning("LCGraphQARetriever: %s -- left out of this search", exc)
+                logger.debug("LCGraphQARetriever: generated query failed", exc_info=True)
                 return []
             except TimeoutError:
                 logger.warning(
