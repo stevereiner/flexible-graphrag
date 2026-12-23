@@ -15,6 +15,8 @@ from llama_index.core import QueryBundle
 from llama_index.core.retrievers import BaseRetriever
 from llama_index.core.schema import NodeWithScore
 
+from scope_filter import finite_score
+
 logger = logging.getLogger(__name__)
 
 
@@ -46,19 +48,19 @@ def _dedup_and_sum_scores(nodes: List[NodeWithScore]) -> List[NodeWithScore]:
         if not text:
             continue
         h = hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
-        s = n.score or 0.0
+        s = finite_score(n.score)
         if h not in groups:
             groups[h] = n
             totals[h] = s
         else:
             totals[h] += s
-            if s > (groups[h].score or 0.0):
+            if s > finite_score(groups[h].score):
                 groups[h] = n
 
     for h, n in groups.items():
         n.score = totals[h]
 
-    return sorted(groups.values(), key=lambda x: x.score or 0.0, reverse=True)
+    return sorted(groups.values(), key=lambda x: finite_score(x.score), reverse=True)
 
 
 def _rescale_and_cut(nodes: List[NodeWithScore], min_relative: float) -> List[NodeWithScore]:
@@ -73,16 +75,16 @@ def _rescale_and_cut(nodes: List[NodeWithScore], min_relative: float) -> List[No
     own, and fusing it in scales its weakest kept result to 0 however good it was.
     """
     from remote_backends import REMOTE_KEY
-    top = max((n.score or 0.0 for n in nodes), default=0.0)
+    top = max((finite_score(n.score) for n in nodes), default=0.0)
     if top <= 0:
         return nodes
     kept = [n for n in nodes
-            if (n.score or 0.0) >= min_relative * top or (n.node.metadata or {}).get(REMOTE_KEY)] \
+            if finite_score(n.score) >= min_relative * top or (n.node.metadata or {}).get(REMOTE_KEY)] \
         if min_relative > 0 else nodes
     if len(kept) < len(nodes):
         logger.info(f"Score cutoff {min_relative} x top {top:.3f}: dropped {len(nodes) - len(kept)} of {len(nodes)} results")
     for n in kept:
-        n.score = (n.score or 0.0) / top
+        n.score = finite_score(n.score) / top
     return kept
 
 

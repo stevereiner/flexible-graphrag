@@ -158,3 +158,21 @@ def test_answer_sources_without_doc_ids_falls_back_to_file_names():
     out = asyncio.run(answer_sources([_n({"file_name": "a.txt"}), _n({"file_name": "a.txt"})]))
     assert [s["name"] for s in out] == ["a.txt"]
     assert asyncio.run(answer_sources(None)) == []
+
+
+def test_nonfinite_scores_do_not_corrupt_fusion_or_answer_sources():
+    import math
+
+    from query_engine import _dedup_and_sum_scores, _rescale_and_cut
+
+    nan_node = NodeWithScore(node=TextNode(text="alpha", metadata={"doc_id": ALF, "file_name": "a.txt"}), score=float("nan"))
+    inf_node = NodeWithScore(node=TextNode(text="beta", metadata={"doc_id": ALF, "file_name": "a.txt"}), score=float("inf"))
+    good_node = NodeWithScore(node=TextNode(text="gamma", metadata={"doc_id": FS, "file_name": "space-station.txt"}), score=0.8)
+
+    fused = _rescale_and_cut(_dedup_and_sum_scores([nan_node, inf_node, good_node]), 0.1)
+    assert [n.text for n in fused] == ["gamma"]
+    assert fused[0].score == 1.0
+    assert all(math.isfinite(n.score) for n in fused)
+
+    sources = asyncio.run(answer_sources([nan_node, good_node]))
+    assert [s["name"] for s in sources] == ["space-station.txt", "a.txt"]
