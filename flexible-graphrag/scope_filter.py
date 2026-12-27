@@ -13,12 +13,24 @@ through document_state). Two layers keep retrieval inside it:
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any, Iterable, List, Optional, Set
 
 from llama_index.core.retrievers import BaseRetriever
 from llama_index.core.schema import NodeWithScore, QueryBundle
 
 logger = logging.getLogger(__name__)
+
+
+def finite_score(value: Any, default: float = 0.0) -> float:
+    """Return *value* as a finite float, or *default* when missing or non-finite."""
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        numeric = float(value)
+    except (TypeError, ValueError):
+        return default
+    return numeric if math.isfinite(numeric) else default
 
 
 def node_doc_id(n: Any) -> Optional[str]:
@@ -40,7 +52,7 @@ def facts_per_document(facts: Iterable[tuple]) -> List[NodeWithScore]:
     groups: dict = {}
     for score, text, doc_id in facts:
         g = groups.setdefault(doc_id, [0.0, []])
-        g[0] = max(g[0], float(score or 0.0))
+        g[0] = max(g[0], finite_score(score))
         g[1].append(text)
     return [NodeWithScore(node=TextNode(text="\n".join(texts), metadata={"doc_id": d}), score=s)
             for d, (s, texts) in sorted(groups.items(), key=lambda kv: kv[1][0], reverse=True)]

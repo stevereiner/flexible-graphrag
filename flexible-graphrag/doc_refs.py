@@ -327,6 +327,7 @@ async def answer_sources(source_nodes: Iterable[Any], limit: int = 10) -> List[D
     """The documents an answer was built from, best first, one entry per document. Documents from
     a remote backend (remote_backends.py) come as that backend described them, with ``backend``."""
     from remote_backends import remote_result
+    from scope_filter import finite_score
     local_nodes: List[Any] = []
     remote: List[tuple] = []  # (score, ref)
     for n in source_nodes or []:
@@ -334,7 +335,7 @@ async def answer_sources(source_nodes: Iterable[Any], limit: int = 10) -> List[D
         if r is None:
             local_nodes.append(n)
         else:
-            remote += [(float(getattr(n, "score", 0.0) or 0.0), d) for d in r["documents"]]
+            remote += [(finite_score(getattr(n, "score", 0.0)), d) for d in r["documents"]]
     scored = await _local_answer_sources(local_nodes, limit)
     if not remote:
         return [ref for _, ref in scored]
@@ -349,18 +350,19 @@ async def answer_sources(source_nodes: Iterable[Any], limit: int = 10) -> List[D
 
 async def _local_answer_sources(source_nodes: Iterable[Any], limit: int) -> List[tuple]:
     """This backend's documents an answer was built from, best first, as (best node score, ref)."""
+    from scope_filter import finite_score
     nodes = list(source_nodes or [])
     order: Dict[str, float] = {}
     for n in nodes:
         for d in node_doc_ids(n):
-            order[d] = max(order.get(d, float("-inf")), float(getattr(n, "score", 0.0) or 0.0))
+            order[d] = max(order.get(d, float("-inf")), finite_score(getattr(n, "score", 0.0)))
     if not order:
         # nodes without doc ids (e.g. a plain ingest's chunks): what their metadata says
         refs: Dict[str, tuple] = {}
         for n in nodes:
             ref = _chunk_ref(getattr(getattr(n, "node", n), "metadata", None) or {})
             if ref.get("name"):
-                refs.setdefault(ref["name"], (float(getattr(n, "score", 0.0) or 0.0),
+                refs.setdefault(ref["name"], (finite_score(getattr(n, "score", 0.0)),
                                               {"doc_id": "", "path": "", "source_type": "", "node_id": "",
                                                "parent_id": "", "open_url": "", **ref}))
         return list(refs.values())[:limit]
