@@ -9,6 +9,26 @@ from adapters.graph.pg_store_adapter import PropertyGraphStoreAdapter
 logger = logging.getLogger(__name__)
 
 
+def key_entities_by_id(store: Any) -> None:
+    """For a store that keys entities by ``name``: write them (this store object only) with their ``id``.
+
+    ``EntityNode.id`` is the name with every ``"`` turned into a space, and relationships and
+    lookups use that id. Keyed by the name itself, an entity with a ``"`` is never found by it, so
+    its relationships were not stored. The caller's nodes stay as they are.
+    """
+    from llama_index.core.graph_stores.types import EntityNode
+
+    original = store.upsert_nodes
+
+    def upsert_nodes(nodes, *args, **kwargs):
+        return original([
+            n.model_copy(update={"name": n.id}) if isinstance(n, EntityNode) and n.name != n.id else n
+            for n in nodes
+        ], *args, **kwargs)
+
+    store.upsert_nodes = upsert_nodes
+
+
 class LlamaIndexPGAdapter(PropertyGraphStoreAdapter):
     """Wraps a LlamaIndex ``PropertyGraphStore`` for unified adapter usage.
 
@@ -22,6 +42,9 @@ class LlamaIndexPGAdapter(PropertyGraphStoreAdapter):
         if store is not None:
             from llamaindex.graph.relation_mentions import add_relation_mentions
             add_relation_mentions(store)
+            # Last, so the MENTIONS links above are written with the clean names too
+            from adapters.graph.name_safety import install_name_guard
+            install_name_guard(store)
 
     def add_nodes(self, nodes: List, triplets: Optional[List] = None) -> None:
         """LlamaIndex ingestion is handled by the pipeline — this is a no-op here."""

@@ -4,9 +4,32 @@ from typing import Dict, Any, Optional
 import logging
 import os
 
-from llamaindex.graph.pg_adapter import LlamaIndexPGAdapter
+from llamaindex.graph.pg_adapter import LlamaIndexPGAdapter, key_entities_by_id
 
 logger = logging.getLogger(__name__)
+
+
+def _keep_full_names(store) -> None:
+    """Put back the ``"`` in the ``name`` of entities that ``key_entities_by_id`` wrote without it.
+
+    Ladybug's key is the separate ``id`` column, so ``name`` can stay as the document has it.
+    """
+    from llama_index.core.graph_stores.types import EntityNode
+
+    original = store.upsert_nodes
+
+    def upsert_nodes(nodes, *args, **kwargs):
+        nodes = list(nodes)
+        result = original(nodes, *args, **kwargs)
+        tables = getattr(store, "_node_label_cache", {})  # entity id -> its table
+        for node in nodes:
+            if isinstance(node, EntityNode) and node.name != node.id and node.id in tables:
+                table = tables[node.id].replace("`", "")
+                store.connection.execute(f"MATCH (e:`{table}` {{id: $id}}) SET e.name = $name",
+                                         parameters={"id": node.id, "name": node.name})
+        return result
+
+    store.upsert_nodes = upsert_nodes
 
 
 class LlamaIndexLadybugAdapter(LlamaIndexPGAdapter):
@@ -84,6 +107,8 @@ class LlamaIndexLadybugAdapter(LlamaIndexPGAdapter):
             embed_model=embed_model,
             embed_dimension=resolved_embed_dim,
         )
+        key_entities_by_id(store)
+        _keep_full_names(store)
         super().__init__(store)
 
     @staticmethod

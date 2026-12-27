@@ -2,6 +2,41 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2026-12-27]: Names from documents are cleaned once, for every graph store
+
+### Security
+
+- **RDF stores: a name with a line starting with `@prefix` broke out of its Turtle literal**, so a
+  document could add its own triples, or not be stored at all. Only the header at the top of the
+  Turtle is replaced now. Names with a U+2028 line separator are stored too.
+- **Neptune RDF: `{|` or `<<` in a name lost the document, part of the name, or added a triple.**
+  The adapter edited the Turtle as text; it now parses it (pyoxigraph) and stores the plain triples.
+  Turtle that can't be parsed is an error, nothing is picked out of it any more.
+- **ArcadeDB (LlamaIndex): relationship types and property names went into SQL unquoted**, so a
+  crafted name could change other documents' data. The adapter now makes both safe.
+- **Neptune and Neptune Analytics (LlamaIndex): a backtick in an entity or relationship type could
+  end the quoted label.** Found in our own review; fixed by the clean-up below.
+- **One clean-up of extracted names, for every graph store** (`adapters/graph/name_safety.py`), right
+  after extraction (LlamaIndex, LangChain, CocoIndex) and again in front of every LlamaIndex store.
+  Types and property names keep letters, digits, `_`, `-`, `:` and spaces (property names also `.`);
+  anything else becomes `_`. In entity names only control characters and line breaks change.
+
+### Changed
+
+- An entity or relationship type with other punctuation is stored under a new name (`R&D` is now
+  `R_D`). Documents already ingested keep the old one until they are ingested again.
+- NebulaGraph (LlamaIndex): an entity with a `.` in a property name was rejected; the `.` is now `_`.
+- NebulaGraph (LlamaIndex): a relationship was rejected, and lost, when one of its property names had
+  already been added for entities (or the other way round). Each now gets its own column.
+- ArcadeDB and Ladybug (LlamaIndex): relationships of an entity with a `"` in its name were not
+  stored. On ArcadeDB the entity is now stored with a space for each `"`; Ladybug keeps the full
+  name. Ingest documents with such names again to get their relationships.
+
+### Tests
+
+- `tests/test_injection_fixes_2026_12c.py`, and `tests/integration/live_hostile_names.py`, which
+  writes crafted names to every property graph and RDF store in the Docker stack.
+
 ## [2026-12-22]: Graph Q&A read-only check runs on the rewritten query
 
 ### Security

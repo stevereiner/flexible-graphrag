@@ -42,7 +42,6 @@ def _install_dynamic_schema_patch(store) -> None:
 
     _known_cols: set = set()      # Props__ columns known to storaged
     _known_edge_cols: set = set() # Relation__ columns known to storaged
-    _added: set = set()           # columns we've issued ALTER for this session
 
     def _add_missing_cols(cols: list, query: str = "") -> bool:
         """ALTER TAG Props__ or EDGE Relation__ for any missing cols.
@@ -79,18 +78,16 @@ def _install_dynamic_schema_patch(store) -> None:
                 _describe()
             except Exception:
                 pass
-        missing = [c for c in cols if c not in cache and c not in _added]
+        missing = [c for c in cols if c not in cache]
         if not missing:
             return False
         for col in missing:
             try:
                 _alter(col)
-                _added.add(col)
                 cache.add(col)
                 logger.info("NebulaGraph: added %s column '%s' dynamically",
                             "Relation__" if is_edge else "Props__", col)
             except Exception as _ae:
-                _added.add(col)
                 cache.add(col)
                 logger.debug("NebulaGraph: ALTER ADD '%s': %s", col, _ae)
         return True
@@ -188,8 +185,9 @@ def ngql_str(value: Any) -> str:
 
 
 def ngql_key(key: Any) -> str:
-    """Make a property key safe inside a backtick-quoted nGQL identifier."""
-    cleaned = _NGQL_KEY_UNSAFE.sub("_", "" if key is None else str(key)).strip()
+    """Make a property key safe inside a backtick-quoted nGQL identifier.
+    ``.`` goes too: NebulaGraph rejects it in a name even in backticks."""
+    cleaned = _NGQL_KEY_UNSAFE.sub("_", "" if key is None else str(key)).replace(".", "_").strip()
     return cleaned or "prop"
 
 

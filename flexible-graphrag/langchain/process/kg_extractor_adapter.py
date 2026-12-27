@@ -120,6 +120,8 @@ class LangChainKGExtractorAdapter(KGExtractorAdapter):
 
         try:
             graph_docs = await self._transformer.aconvert_to_graph_documents(lc_docs)
+            from adapters.graph.name_safety import clean_graph_documents
+            clean_graph_documents(graph_docs)  # names come from document text: clean once
             total_nodes = sum(len(gd.nodes) for gd in graph_docs)
             total_rels = sum(len(gd.relationships) for gd in graph_docs)
             logger.info(f"LangChain KG extraction: {len(graph_docs)} graph docs, {total_nodes} nodes, {total_rels} relationships")

@@ -2,10 +2,65 @@
 from __future__ import annotations
 from typing import Dict, Any, Optional
 import logging
+import re
 
-from llamaindex.graph.pg_adapter import LlamaIndexPGAdapter
+from llamaindex.graph.pg_adapter import LlamaIndexPGAdapter, key_entities_by_id
 
 logger = logging.getLogger(__name__)
+
+_PLAIN_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
+def _sql_identifier(name: Any) -> str:
+    """A property name for ArcadeDB SQL: as it is if plain, else in backticks it can't end."""
+    name = str(name)
+    if _PLAIN_IDENTIFIER.fullmatch(name):
+        return name
+    return "`" + (re.sub(r"[`\\\x00-\x1f]", "", name) or "property") + "`"
+
+
+def _bare_type(value: Any, fallback: str) -> str:
+    """A type name that is safe without quotes: letters, digits and ``_``."""
+    cleaned = re.sub(r"\W+", "_", str(value or "").strip())
+    if not cleaned.strip("_"):
+        return fallback
+    return "_" + cleaned if cleaned[0].isdigit() else cleaned
+
+
+def _install_sql_injection_guard(store) -> None:
+    """Make names from documents safe in the SQL that ArcadeDBPropertyGraphStore builds.
+
+    The store (0.4.4) writes relationship types unquoted into CREATE EDGE, and quotes a
+    property name only if it contains a space, without removing backticks. Entity types are
+    checked by the store itself, except those of nodes that are neither entity nor chunk.
+    """
+    from llama_index.core.graph_stores.types import ChunkNode, EntityNode
+
+    original_nodes = store.upsert_nodes
+    original_relations = store.upsert_relations
+
+    def upsert_nodes(nodes):
+        safe = []
+        for node in nodes:
+            if not isinstance(node, (EntityNode, ChunkNode)):  # these property names go in unquoted
+                node = node.model_copy(update={
+                    "label": _bare_type(node.label, "Entity"),
+                    "properties": {_bare_type(k, "property"): v for k, v in (node.properties or {}).items()},
+                })
+            safe.append(node)
+        return original_nodes(safe)
+
+    def upsert_relations(relations):
+        # an empty type stays empty: the store skips that relation
+        return original_relations([
+            r.model_copy(update={"label": _bare_type(r.label, "RELATED_TO")})
+            if r.label and str(r.label).strip() else r
+            for r in relations
+        ])
+
+    store._sql_identifier = _sql_identifier
+    store.upsert_nodes = upsert_nodes
+    store.upsert_relations = upsert_relations
 
 
 class LlamaIndexArcadeDBAdapter(LlamaIndexPGAdapter):
@@ -58,6 +113,8 @@ class LlamaIndexArcadeDBAdapter(LlamaIndexPGAdapter):
                 include_basic_schema=include_basic_schema,
             )
             logger.info("LlamaIndexArcadeDBAdapter: host=%s:%s embed_dim=%s", host, port, embed_dim)
+        _install_sql_injection_guard(store)
+        key_entities_by_id(store)
         super().__init__(store)
 
 

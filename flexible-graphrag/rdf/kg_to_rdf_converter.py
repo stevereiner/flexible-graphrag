@@ -133,6 +133,16 @@ def _turtle_literal(value: Any, pred_key: str = None, xsd_type_map: dict = None)
     return f'"{_turtle_escape_string(str(value))}"^^<{XSD.string}>'
 
 
+def _strip_turtle_header(turtle: str) -> str:
+    """Drop the ``@prefix`` / ``@base`` lines at the top of rdflib's Turtle, and only those.
+
+    rdflib writes a value with a line break as a multi-line literal, so a line further down
+    that starts with ``@prefix`` can be document text: removing it also removes the closing
+    quotes on it, and the text after it is then read as Turtle.
+    """
+    return re.sub(r"\A(?:@(?:prefix|base)\b[^\n]*\n)+", "", turtle).strip("\n")
+
+
 def _add_doc(docs: Dict[str, List[str]], key: str, doc_id: Optional[str]) -> None:
     """Record that ``key`` came from ``doc_id`` (in order, once each)."""
     if doc_id:
@@ -336,11 +346,7 @@ class KGToRDFConverter:
 
             # Strip the existing @prefix/@base lines from rdflib's output so we
             # don't duplicate them, then prepend our complete block.
-            body_lines = [
-                line for line in base_turtle.splitlines()
-                if not line.startswith("@prefix") and not line.startswith("@base")
-            ]
-            body = "\n".join(body_lines).lstrip("\n")
+            body = _strip_turtle_header(base_turtle)
             turtle_out = prefix_block + body + "\n\n" + "\n".join(annotation_lines) + "\n"
         else:
             turtle_out = base_turtle
@@ -462,11 +468,7 @@ class KGToRDFConverter:
                     if p
                 ) + "\n\n"
             )
-            body_lines = [
-                line for line in base_turtle.splitlines()
-                if not line.startswith("@prefix") and not line.startswith("@base")
-            ]
-            body = "\n".join(body_lines).lstrip("\n")
+            body = _strip_turtle_header(base_turtle)
             turtle_out = prefix_block + body + "\n\n" + "\n".join(annotation_lines) + "\n"
         else:
             turtle_out = base_turtle

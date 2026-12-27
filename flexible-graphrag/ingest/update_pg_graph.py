@@ -186,6 +186,8 @@ async def update_pg_graph(
             # node). Skip the LLM extraction and just count from metadata; Phase B
             # (graph store I/O) runs as normal with kg_extractors=[].
             from llama_index.core.graph_stores.types import KG_NODES_KEY, KG_RELATIONS_KEY
+            from adapters.graph.name_safety import clean_llama_nodes
+            clean_llama_nodes(nodes)
             num_entities = sum(len(n.metadata.get(KG_NODES_KEY, []) or []) for n in nodes)
             num_relations = sum(len(n.metadata.get(KG_RELATIONS_KEY, []) or []) for n in nodes)
             extraction_duration = 0.0

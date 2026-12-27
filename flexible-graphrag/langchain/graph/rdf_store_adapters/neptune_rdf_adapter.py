@@ -185,49 +185,36 @@ class NeptuneRDFAdapter(RDFStoreAdapter):
         return self.lc_graph
 
     def store_rdf_annotations(self, graph_or_turtle, graph_uri: Optional[str] = None) -> None:
-        """Override to handle Turtle strings: strip RDF-star annotation syntax, then INSERT.
+        """Override to handle Turtle strings: drop the relation annotations, then INSERT.
 
         Neptune does not support RDF 1.2 {| |} or << >> annotation syntax in SPARQL INSERT.
-        We parse the plain triples from the Turtle string (rdflib drops annotation blocks
-        that use unknown syntax) and write them via N-Triples SPARQL INSERT.
+        The Turtle is parsed with pyoxigraph, which knows both, and only its plain triples are
+        kept. It is never edited as text: names and values are document text and can contain
+        the same characters. Turtle that can't be parsed is an error, nothing is stored.
 
         The relations' document stamps go with the annotations; delete_doc() finds a
         document's triples by the ``onto:ref_doc_id`` stamps KGToRDFConverter writes on every
         entity, one per document it came from.
         """
         if isinstance(graph_or_turtle, str):
-            import re as _re
-            turtle_str = graph_or_turtle
+            graph_or_turtle = self._plain_graph(graph_or_turtle)
+        self.store_graph(graph_or_turtle, graph_uri=graph_uri)
 
-            # Remove annotation blocks and store plain triples
-            # Remove inline annotation blocks {| ... |}  (may span multiple lines)
-            cleaned = _re.sub(r'\{[|].*?[|]\}', '', turtle_str, flags=_re.DOTALL)
-            # Also remove legacy << >> RDF-star lines
-            cleaned = _re.sub(r'<<[^>]*(?:>[^>][^>]*)*>>', '', cleaned, flags=_re.DOTALL)
-            try:
-                g = Graph()
-                g.parse(data=cleaned, format="turtle")
-                self.store_graph(g, graph_uri=graph_uri)
-            except Exception as parse_err:
-                self.logger.warning(
-                    "Neptune RDF: could not parse cleaned Turtle (%s), trying N-Triples fallback", parse_err
-                )
-                # Last resort: extract only <s> <p> <o> . lines via regex
-                nt_lines = _re.findall(
-                    r'<[^>]+>\s+<[^>]+>\s+(?:<[^>]+>|"[^"]*"(?:\^\^<[^>]+>)?(?:@\w+)?)\s+\.',
-                    cleaned
-                )
-                if nt_lines:
-                    insert_data = "\n".join(nt_lines)
-                    if graph_uri:
-                        sparql = f"INSERT DATA {{ GRAPH <{graph_uri}> {{ {insert_data} }} }}"
-                    else:
-                        sparql = f"INSERT DATA {{ {insert_data} }}"
-                    self._sparql_update(sparql)
-                else:
-                    self.logger.error("Neptune RDF: no parseable triples found in Turtle string")
-        else:
-            self.store_graph(graph_or_turtle, graph_uri=graph_uri)
+    @staticmethod
+    def _plain_graph(turtle: str) -> Graph:
+        """The triples of annotated Turtle without its annotations (reifiers), as an rdflib Graph."""
+        from pyoxigraph import RdfFormat, Store, Triple
+
+        parsed = Store()
+        parsed.load(turtle.encode("utf-8"), format=RdfFormat.TURTLE)
+        quads = list(parsed)
+        # {| |} and << >> both become: reifier rdf:reifies <<( s p o )>> ; property value
+        reifiers = {q.subject for q in quads if isinstance(q.object, Triple)}
+        plain = Store()
+        plain.extend(q for q in quads if q.subject not in reifiers)
+        graph = Graph()
+        graph.parse(data=plain.dump(format=RdfFormat.N_QUADS).decode("utf-8"), format="nt")
+        return graph
 
     def store_graph(self, graph: Graph, graph_uri: Optional[str] = None) -> None:
         """Store RDF graph in Neptune.

@@ -436,6 +436,9 @@ def _li_nodes_to_result(nodes) -> KGResult:
         KG_NODES_KEY = "nodes"
         KG_RELATIONS_KEY = "relations"
 
+    from adapters.graph.name_safety import clean_llama_nodes
+    clean_llama_nodes(nodes)  # names come from document text: clean once, before any store
+
     triples, entities = [], []
 
     # First pass: collect all entity nodes and build a name → type lookup.
@@ -520,6 +523,9 @@ async def _extract_lc_async(
     except Exception as exc:
         logger.warning("LangChain KG extraction error: %s", exc)
         return KGResult()
+
+    from adapters.graph.name_safety import clean_graph_documents
+    clean_graph_documents(graph_docs)
 
     triples, entities = [], []
     for gd in (graph_docs or []):

@@ -46,6 +46,9 @@ def count_extracted_entities_and_relations(nodes: List[BaseNode]) -> tuple:
     entity_count = 0
     relation_count = 0
 
+    from adapters.graph.name_safety import clean_llama_nodes
+    clean_llama_nodes(nodes)  # names come from document text: clean once, before any store
+
     logger.info(f"Counting entities/relations from {len(nodes)} nodes...")
 
     for i, node in enumerate(nodes):
