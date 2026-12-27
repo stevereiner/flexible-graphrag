@@ -43,6 +43,7 @@ class PropertyGraphType(str, Enum):
     FALKORDB = "falkordb"
     ARCADEDB = "arcadedb"
     MEMGRAPH = "memgraph"
+    HYDRADB = "hydradb"
     NEBULA = "nebula"
     NEPTUNE = "neptune"
     NEPTUNE_ANALYTICS = "neptune_analytics"
@@ -357,7 +358,7 @@ an aristocratic family that rules the planet Caladan, the rainy planet, since 10
         None,
         description=(
             "LangChain property graph store type when use_langchain_pg=true. "
-            "Options: neo4j | memgraph | ladybug | falkordb | arangodb | "
+            "Options: neo4j | memgraph | hydradb | ladybug | falkordb | arangodb | "
             "neptune | neptune_analytics | apache_age | cosmos_gremlin | "
             "hugegraph | nebula | tigergraph | arcadedb | spanner"
         ),
@@ -561,6 +562,12 @@ an aristocratic family that rules the planet Caladan, the rainy planet, since 10
     # Database connection parameters
     vector_db_config: Dict[str, Any] = {}
     graph_db_config: Dict[str, Any] = {}
+    hydradb_url: str = Field("bolt://127.0.0.1:7687", description="HydraDB Bolt URL (HYDRADB_URL)")
+    hydradb_token: Optional[str] = Field(None, description="Optional HydraDB bearer token (HYDRADB_TOKEN)")
+    hydradb_username: Optional[str] = Field(None, description="Optional HydraDB basic-auth username (HYDRADB_USERNAME)")
+    hydradb_password: Optional[str] = Field(None, description="Optional HydraDB basic-auth password (HYDRADB_PASSWORD)")
+    hydradb_database: str = Field("default", description="HydraDB database / graph id (HYDRADB_DATABASE)")
+    hydradb_cell_id: Optional[str] = Field(None, description="Optional HydraDB cell routing id (HYDRADB_CELL_ID)")
     search_db_config: Dict[str, Any] = {}
 
     # BM25 specific configuration
@@ -942,6 +949,15 @@ an aristocratic family that rules the planet Caladan, the rainy planet, since 10
                     "username": os.getenv("MEMGRAPH_USERNAME", ""),
                     "password": os.getenv("MEMGRAPH_PASSWORD", ""),
                     "url": os.getenv("MEMGRAPH_URL", "bolt://localhost:7688")
+                }
+            elif self.pg_graph_db == PropertyGraphType.HYDRADB:
+                self.graph_db_config = {
+                    "url": os.getenv("HYDRADB_URL", self.hydradb_url or "bolt://127.0.0.1:7687"),
+                    "token": os.getenv("HYDRADB_TOKEN", self.hydradb_token or "") or None,
+                    "username": os.getenv("HYDRADB_USERNAME", self.hydradb_username or "") or None,
+                    "password": os.getenv("HYDRADB_PASSWORD", self.hydradb_password or "") or None,
+                    "database": os.getenv("HYDRADB_DATABASE", self.hydradb_database or "default"),
+                    "cell_id": os.getenv("HYDRADB_CELL_ID", self.hydradb_cell_id or "") or None,
                 }
             elif self.pg_graph_db == PropertyGraphType.NEBULA:
                 self.graph_db_config = {

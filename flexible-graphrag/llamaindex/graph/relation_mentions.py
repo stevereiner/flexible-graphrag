@@ -67,6 +67,8 @@ def _write(store: Any, kind: str, rows: List[Dict[str, str]], upsert=None) -> No
 
 def add_relation_mentions(store: Any) -> None:
     """Wrap ``store.upsert_relations`` (this store object only) to also write the MENTIONS links."""
+    # HydraDBPropertyGraphStore writes MENTIONS itself: its Cypher subset rejects
+    # the unlabeled MATCH / UNWIND form used for Neo4j and Memgraph.
     known = _CYPHER_LABELLED | _CYPHER | {"ArcadeDBPropertyGraphStore", "NebulaPropertyGraphStore",
                                           "SpannerPropertyGraphStore"}
     inner = getattr(store, "_wrapped", store)  # Neptune: NeptuneDatabaseNoSummaryWrapper

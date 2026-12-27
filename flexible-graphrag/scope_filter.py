@@ -264,6 +264,38 @@ class ScopedGraphRetriever(BaseRetriever):
             [(r.get("subj"), r.get("rel"), r.get("obj"), r.get("doc_id"), r.get("ea"), r.get("eb"))
              for r in rows or [] if isinstance(r, dict)], embedding)
 
+    def _hydradb_facts(self, embedding, question: str = ""):
+        # HydraDB has no vector index and no untyped MATCH. Query each known
+        # relationship type with explicit projections, then rank by word overlap.
+        store = self._store()
+        schema = {}
+        getter = getattr(store, "get_schema", None)
+        if callable(getter):
+            try:
+                schema = getter() or {}
+            except Exception:
+                schema = {}
+        rel_types = []
+        if isinstance(schema, dict):
+            rel_types = [str(t) for t in (schema.get("relationship_types") or []) if t and str(t).upper() != "MENTIONS"]
+        rows = []
+        for rel_type in rel_types:
+            ident = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in rel_type)
+            if not ident:
+                continue
+            part = store.structured_query(
+                f"MATCH (a:__Entity__)-[r:{ident}]->(b:__Entity__) WHERE r.doc_id IN $doc_ids "
+                "RETURN a.name AS subj, r.label AS rel, b.name AS obj, r.doc_id AS doc_id LIMIT 2000",
+                param_map={"doc_ids": self._doc_ids},
+            )
+            rows.extend(part or [])
+        q = _words(question)
+        facts = [(r.get("subj"), r.get("rel"), r.get("obj"), r.get("doc_id"),
+                  len(q & _words(f"{r.get('subj')} {r.get('rel')} {r.get('obj')}")) / max(len(q), 1))
+                 for r in rows if isinstance(r, dict)]
+        facts.sort(key=lambda f: f[4], reverse=True)
+        return facts
+
     def _memgraph_facts(self, embedding):
         # Memgraph: Cypher with parameters like Neo4j, but no cosine function -- filter in the
         # store, rank by the closer end's embedding here
@@ -335,6 +367,8 @@ class ScopedGraphRetriever(BaseRetriever):
             return self._arcadedb_facts(embedding)
         if store == "memgraph":
             return self._memgraph_facts(embedding)
+        if store == "hydradb":
+            return self._hydradb_facts(embedding, question)
         if store == "ladybug":
             return self._ladybug_facts(embedding)
         return self._generic_facts(embedding)
@@ -390,6 +424,34 @@ class ScopedLCGraphRetriever(BaseRetriever):
         store_adapter = getattr(adapter, "_store_adapter", None)
         if hasattr(store_adapter, "scoped_facts"):  # the store knows how (SurrealDB, Gremlin)
             return list(store_adapter.scoped_facts(self._doc_ids))
+        if store == "hydradb":
+            graph_store = getattr(graph, "_store", None)
+            if graph_store is None:
+                return []
+            schema = {}
+            getter = getattr(graph_store, "get_schema", None)
+            if callable(getter):
+                try:
+                    schema = getter() or {}
+                except Exception:
+                    schema = {}
+            rel_types = [str(t) for t in (schema.get("relationship_types") or []) if t and str(t).upper() != "MENTIONS"]
+            out = []
+            for rel_type in rel_types:
+                ident = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in rel_type)
+                if not ident:
+                    continue
+                rows = graph_store.structured_query(
+                    "MATCH (d:Chunk)-[:MENTIONS]->(a:__Entity__) WHERE d.ref_doc_id IN $doc_ids "
+                    "MATCH (d)-[:MENTIONS]->(b:__Entity__) "
+                    f"MATCH (a)-[r:{ident}]->(b) "
+                    "RETURN a.name AS subj, r.label AS rel, b.name AS obj, d.ref_doc_id AS doc_id LIMIT 1000",
+                    param_map={"doc_ids": self._doc_ids},
+                )
+                for r in rows or []:
+                    if isinstance(r, dict):
+                        out.append((r.get("subj"), r.get("rel"), r.get("obj"), r.get("doc_id")))
+            return out
         if store in self._CYPHER:
             # Several of these stores take no query parameters: the ids go in the text
             ids = "[%s]" % ", ".join("'%s'" % d.replace("\\", "\\\\").replace("'", "\\'")

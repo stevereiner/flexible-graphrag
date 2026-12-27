@@ -31,6 +31,7 @@ _ADAPTER_REGISTRY: Dict[str, tuple[str, str]] = {
     "spanner":           (".spanner_adapter",         "SpannerGraphAdapter"),
     "surrealdb":         (".surrealdb_adapter",       "SurrealDBAdapter"),
     "memgraph":          (".memgraph_adapter",        "MemgraphAdapter"),
+    "hydradb":           (".hydradb_adapter",         "HydraDBAdapter"),
     "falkordb":          (".falkordb_adapter",        "FalkorDBAdapter"),
     "arcadedb":          (".arcadedb_lc_adapter",     "ArcadeDBLangChainAdapter"),
     "nebula":            (".nebula_adapter",          "NebulaGraphAdapter"),

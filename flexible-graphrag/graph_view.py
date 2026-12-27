@@ -48,6 +48,7 @@ def _is_doc_meta(key: str) -> bool:
 _PARAM_CYPHER = {"neo4j", "memgraph", "falkordb", "neptune", "neptune_analytics"}
 _LC_CYPHER = {"neo4j", "memgraph", "falkordb", "arcadedb", "apache_age", "hugegraph",
               "neptune", "neptune_analytics"}
+_HYDRADB = "hydradb"
 
 MAX_LIMIT = 5000
 CHUNK_TEXT_MAX = 4000  # characters of a chunk's text sent for the details panel
@@ -72,12 +73,12 @@ def capabilities(system) -> Dict[str, Any]:
         ok, typed = False, False
     elif lc:
         ok = True
-        typed = store in _LC_CYPHER or store == "tigergraph"  # TigerGraph: _lc_entity_types
+        typed = store in _LC_CYPHER or store in ("tigergraph", _HYDRADB)  # TigerGraph: _lc_entity_types
     else:
         ok = getattr(system, "graph_index", None) is not None
-        typed = store in _PARAM_CYPHER or store in ("arcadedb", "ladybug", "spanner")
-    chunks = ok and ((lc and store in _LC_CYPHER) or
-                     (not lc and (store in _PARAM_CYPHER or store in ("arcadedb", "spanner"))))
+        typed = store in _PARAM_CYPHER or store in ("arcadedb", "ladybug", "spanner", _HYDRADB)
+    chunks = ok and ((lc and (store in _LC_CYPHER or store == _HYDRADB)) or
+                     (not lc and (store in _PARAM_CYPHER or store in ("arcadedb", "spanner", _HYDRADB))))
     return {"store": store, "backend": "langchain" if lc else "llamaindex",
             "subgraph": ok, "neighbors": ok, "types": typed, "chunks": chunks, "rdf": False}
 
@@ -389,9 +390,80 @@ def _li_spanner(store, doc_ids, node_id, limit):
     return out
 
 
+def _hydradb_rel_types(store) -> List[str]:
+    types: List[str] = []
+    getter = getattr(store, "get_schema", None)
+    if callable(getter):
+        try:
+            schema = getter() or {}
+        except Exception:
+            schema = {}
+        if isinstance(schema, dict):
+            types = [str(t) for t in (schema.get("relationship_types") or []) if t]
+    cleaned = []
+    for name in types:
+        ident = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in str(name))
+        if ident and ident[0].isdigit():
+            ident = "_" + ident
+        if ident and ident.upper() not in _STRUCTURAL_RELS and ident not in cleaned:
+            cleaned.append(ident)
+    return cleaned
+
+
+def _li_hydradb(store, doc_ids, node_id, limit):
+    """HydraDB: directed typed MATCH, explicit property projections, no labels()/properties()."""
+    params = {"doc_ids": list(doc_ids)}
+    node = ""
+    if node_id is not None:
+        node = " AND (a.li_id = $node_id OR b.li_id = $node_id OR a.name = $node_id OR b.name = $node_id)"
+        params["node_id"] = node_id
+    returns = (
+        "RETURN a.li_id AS a_id, a.name AS a_name, a.label AS a_labels, "
+        "b.li_id AS b_id, b.name AS b_name, b.label AS b_labels, "
+        "r.label AS rel, r.doc_id AS r_doc_id, r.ref_doc_id AS r_ref_doc_id, "
+        f"r.doc_id AS doc_id LIMIT {int(limit)}"
+    )
+    out = []
+    for rel_type in _hydradb_rel_types(store):
+        queries = [
+            f"MATCH (a:__Entity__)-[r:{rel_type}]->(b:__Entity__) "
+            f"WHERE (r.doc_id IN $doc_ids OR r.ref_doc_id IN $doc_ids){node} " + returns,
+            (
+                f"MATCH (c:Chunk)-[:MENTIONS]->(a:__Entity__) WHERE c.ref_doc_id IN $doc_ids "
+                f"MATCH (c)-[:MENTIONS]->(b:__Entity__) MATCH (a)-[r:{rel_type}]->(b)"
+                + (f" WHERE (a.li_id = $node_id OR b.li_id = $node_id OR a.name = $node_id OR b.name = $node_id)"
+                   if node_id is not None else "")
+                + " RETURN DISTINCT a.li_id AS a_id, a.name AS a_name, a.label AS a_labels, "
+                "b.li_id AS b_id, b.name AS b_name, b.label AS b_labels, "
+                "r.label AS rel, r.doc_id AS r_doc_id, r.ref_doc_id AS r_ref_doc_id, "
+                f"c.ref_doc_id AS doc_id LIMIT {int(limit)}"
+            ),
+        ]
+        for i, query in enumerate(queries):
+            try:
+                rows = store.structured_query(query, param_map=params)
+            except Exception as e:
+                if i == 0:
+                    raise
+                logger.info(f"[graph view(hydradb)] relationships via chunk mentions not available: {e}")
+                break
+            for r in _rows(rows):
+                doc_id = r.get("doc_id") or r.get("r_doc_id") or r.get("r_ref_doc_id")
+                out.append((
+                    {"id": r.get("a_id"), "name": r.get("a_name"), "labels": [r.get("a_labels")] if r.get("a_labels") else None, "props": {}},
+                    r.get("rel") or rel_type,
+                    {"id": r.get("b_id"), "name": r.get("b_name"), "labels": [r.get("b_labels")] if r.get("b_labels") else None, "props": {}},
+                    doc_id,
+                    {"doc_id": r.get("r_doc_id"), "ref_doc_id": r.get("r_ref_doc_id")},
+                ))
+    return out
+
+
 def _li_rows(system, doc_ids, node_id, limit):
     store = system.graph_index.property_graph_store
     kind = store_type(system)
+    if kind == _HYDRADB:
+        return _li_hydradb(store, doc_ids, node_id, limit)
     if kind in _PARAM_CYPHER or kind == "arcadedb":
         return _li_cypher(store, kind, doc_ids, node_id, limit)
     if kind == "ladybug":
@@ -412,6 +484,12 @@ def _lc_rows(system, doc_ids, node_id, limit):
     graph = adapter.get_lc_graph() if adapter is not None else None
     if graph is None:
         return []
+    if kind == _HYDRADB:
+        graph = adapter.get_lc_graph() if adapter is not None else None
+        store = getattr(graph, "_store", None)
+        if store is None:
+            return []
+        return _li_hydradb(store, doc_ids, node_id, limit)
     if kind in _LC_CYPHER and not hasattr(getattr(adapter, "_store_adapter", None), "scoped_facts"):
         ids = _quoted(doc_ids)
         node = ""
@@ -510,12 +588,32 @@ def _chunk_rows(system, doc_ids: List[str], node_id: Optional[str], limit: int):
     chunk_id = node_id[len("chunk:"):] if node_id and node_id.startswith("chunk:") else None
     entity_id = node_id if node_id and chunk_id is None else None
     if is_langchain(system):
-        if kind not in _LC_CYPHER:
+        if kind not in _LC_CYPHER and kind != _HYDRADB:
             return []
         adapter = getattr(system, "pg_adapter", None)
         graph = adapter.get_lc_graph() if adapter is not None else None
         if graph is None:
             return []
+        if kind == _HYDRADB:
+            store = getattr(graph, "_store", None)
+            if store is None:
+                return []
+            where, params = "c.ref_doc_id IN $doc_ids", {"doc_ids": list(doc_ids)}
+            if chunk_id is not None:
+                where += " AND c.li_id = $chunk_id"
+                params["chunk_id"] = chunk_id
+            if entity_id is not None:
+                where += " AND (e.li_id = $node_id OR e.name = $node_id)"
+                params["node_id"] = entity_id
+            rows = store.structured_query(
+                "MATCH (c:Chunk)-[:MENTIONS]->(e:__Entity__) WHERE " + where +
+                " RETURN c.li_id AS c_id, c.text AS c_text, c.ref_doc_id AS doc_id, "
+                f"e.li_id AS e_id, e.name AS e_name, e.label AS e_labels LIMIT {int(limit)}",
+                param_map=params)
+            return [(r.get("c_id"), r.get("c_text"),
+                     {"id": r.get("e_id"), "name": r.get("e_name"),
+                      "labels": [r.get("e_labels")] if r.get("e_labels") else None, "props": {}},
+                     r.get("doc_id")) for r in _rows(rows)]
         ids = _quoted(doc_ids)
         where = f"(d.ref_doc_id IN {ids} OR d.doc_id IN {ids})"
         if chunk_id is not None:
@@ -541,6 +639,24 @@ def _chunk_rows(system, doc_ids: List[str], node_id: Optional[str], limit: int):
             f"e.label AS e_label, TO_JSON_STRING(e.properties) AS e_props LIMIT {int(limit)}", param_map=params)
         return [(r.get("c_id"), r.get("c_text"), _spanner_end(r, "e"), r.get("doc_id")) for r in _rows(rows)]
     else:
+        if kind == _HYDRADB:
+            store = system.graph_index.property_graph_store
+            where, params = "c.ref_doc_id IN $doc_ids", {"doc_ids": doc_ids}
+            if chunk_id is not None:
+                where += " AND c.li_id = $chunk_id"
+                params["chunk_id"] = chunk_id
+            if entity_id is not None:
+                where += " AND (e.li_id = $node_id OR e.name = $node_id)"
+                params["node_id"] = entity_id
+            rows = store.structured_query(
+                "MATCH (c:Chunk)-[:MENTIONS]->(e:__Entity__) WHERE " + where +
+                " RETURN c.li_id AS c_id, c.text AS c_text, c.ref_doc_id AS doc_id, "
+                f"e.li_id AS e_id, e.name AS e_name, e.label AS e_labels LIMIT {int(limit)}",
+                param_map=params)
+            return [(r.get("c_id"), r.get("c_text"),
+                     {"id": r.get("e_id"), "name": r.get("e_name"),
+                      "labels": [r.get("e_labels")] if r.get("e_labels") else None, "props": {}},
+                     r.get("doc_id")) for r in _rows(rows)]
         if not (kind in _PARAM_CYPHER or kind == "arcadedb"):
             return []
         store = system.graph_index.property_graph_store

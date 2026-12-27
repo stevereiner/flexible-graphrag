@@ -35,6 +35,7 @@ PG_GRAPH_DB=neo4j
 #PG_GRAPH_DB=falkordb
 #PG_GRAPH_DB=ladybug
 #PG_GRAPH_DB=memgraph
+#PG_GRAPH_DB=hydradb
 #PG_GRAPH_DB=nebula
 #PG_GRAPH_DB=neptune
 #PG_GRAPH_DB=neptune_analytics
@@ -693,6 +694,16 @@ ARCADEDB_GRAPH_DB_CONFIG={"host": "localhost", "port": 2480, "username": "root",
 # Memgraph (active when PG_GRAPH_DB=memgraph)
 #MEMGRAPH_GRAPH_DB_CONFIG={"url": "bolt://localhost:7688", "username": "", "password": ""}
 MEMGRAPH_GRAPH_DB_CONFIG={"url": "bolt://localhost:7688", "username": "", "password": "", "database": "memgraph"}
+
+# HydraDB (active when PG_GRAPH_DB=hydradb)
+# Bolt on 7687. Local development token default is local-development-token-32-bytes.
+# HYDRADB_URL=bolt://127.0.0.1:7687
+# HYDRADB_TOKEN=
+# HYDRADB_USERNAME=
+# HYDRADB_PASSWORD=
+# HYDRADB_DATABASE=default
+# HYDRADB_CELL_ID=
+#HYDRADB_GRAPH_DB_CONFIG={"url": "bolt://127.0.0.1:7687", "token": "local-development-token-32-bytes", "database": "default"}
 
 # NebulaGraph (active when PG_GRAPH_DB=nebula)
 # Note: Nebula Studio (localhost:7001) login — use host "nebula-graphd", port 9669, user root, password nebula.
@@ -1665,6 +1676,7 @@ ENABLE_LLAMA_INDEX_INSTRUMENTATION=true
 # Supported PG_GRAPH_DB values for LangChain backend:
 #   neo4j            - Neo4j (bolt) via langchain_neo4j > langchain_community
 #   memgraph         - Memgraph (bolt) via langchain_memgraph > langchain_community
+#   hydradb          - HydraDB (bolt) via the neo4j Python driver
 #   ladybug          - not supported for LangChain backend (LlamaIndex only)
 #   falkordb         - FalkorDB via langchain_community
 #   hugegraph        - Apache HugeGraph via langchain_community        [LC-only]

@@ -56,6 +56,7 @@ _GRAPH_CHAIN_MAP = [
     # ---- Cypher property graphs ---------------------------------------------
     ("Neo4j",            "cypher_neo4j"),
     ("Memgraph",         "cypher_memgraph"),
+    ("HydraDB",          "cypher_generic"),
     ("FalkorDB",         "cypher_falkordb"),
     ("AGE",              "cypher_age"),
     ("Tiger",            "gsql_tigergraph"),

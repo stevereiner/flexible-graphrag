@@ -15,6 +15,7 @@ cosmos_gremlin_adapter CosmosDBGremlinAdapter
 spanner_adapter        SpannerGraphAdapter
 surrealdb_adapter      SurrealDBAdapter
 memgraph_adapter       MemgraphAdapter
+hydradb_adapter        HydraDBAdapter
 falkordb_adapter       FalkorDBAdapter
 arcadedb_lc_adapter    ArcadeDBLangChainAdapter
 nebula_adapter         NebulaGraphAdapter
