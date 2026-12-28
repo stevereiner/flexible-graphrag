@@ -2,6 +2,30 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2026-12-27] — v0.12.0: Python 3.15 support, security fixes, LLM and graph Q&A timeouts
+
+This release also includes everything in the sections below, back to 2026-12-15.
+
+### Fixed
+
+- **One bad score could lose good search results** ([PR #26](https://github.com/stevereiner/flexible-graphrag/pull/26),
+  thanks to @TheCaptainUniverse): a `NaN` or infinite score from a retriever could drop every result, or
+  all the good ones, when results were combined. Such scores now count as 0, also when an answer's source documents are
+  ranked. The vector cutoff (`VECTOR_MIN_RELATIVE_SIMILARITY`) treats them the same way.
+- **Docker images: the Angular UI build could hang** when publishing for arm64 (Node crashed under QEMU
+  emulation). The three UI images now build their static files on the build machine's own platform.
+
+### Changed
+
+- **Version 0.12.0:** backend, MCP server, Langflow components and flows, React / Vue / Angular
+  apps, `@flexible-graphrag/angular-ui`, `@flexible-graphrag/graph-view` and the desktop app (no UI
+  changes; versioned to match the backend).
+- The MCP server package allows Python 3.15 (`requires-python = ">=3.12,<3.16"`).
+- **Locally built backend and Langflow images** no longer pick up local files from the
+  `flexible-graphrag/` folder: `flexible-graphrag/.dockerignore` now also lists `*-sa.json` key files,
+  `.claude/`, `parsing_output/` and the local LanceDB, Ladybug and Chroma test databases.
+- README / docs / backend and MCP READMEs: "New in v0.12.0".
+
 ## [2026-12-27]: Names from documents are cleaned once, for every graph store
 
 ### Security

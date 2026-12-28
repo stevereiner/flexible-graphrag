@@ -1,5 +1,6 @@
-# Stage 1 — build
-FROM node:24-alpine AS builder
+# Stage 1 — build. On the build machine's own platform, whatever the image's: the output is static files,
+# the same for all, and Node under QEMU emulation (arm64 on an amd64 runner) can crash and hang the build.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS builder
 WORKDIR /app
 
 COPY package*.json ./

@@ -1,9 +1,7 @@
-# Stage 1 — build
-FROM node:24-alpine AS builder
+# Stage 1 — build. On the build machine's own platform, whatever the image's: the output is static files,
+# the same for all, and Node under QEMU emulation (arm64 on an amd64 runner) can crash and hang the build.
+FROM --platform=$BUILDPLATFORM node:24-alpine AS builder
 WORKDIR /app
-
-# ts-node is needed to run generate-env-config.ts
-RUN npm install -g ts-node
 
 COPY package*.json ./
 RUN npm ci
@@ -12,7 +10,8 @@ COPY . .
 
 # Generate src/assets/env-config.json with Docker networking defaults before build.
 # The Angular app fetches this file at runtime, allowing URL overrides per deployment.
-RUN DOCKER_MODE=true npx ts-node --esm generate-env-config.ts
+# Node runs the TypeScript file itself.
+RUN DOCKER_MODE=true node generate-env-config.ts
 
 # Production build — base href baked in at build time, consistent with React/Vue approach.
 # Angular 17+ outputs to dist/<project>/browser/

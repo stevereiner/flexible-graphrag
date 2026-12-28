@@ -1,7 +1,7 @@
 {
   "name": "flexible-graphrag-desktop",
   "private": true,
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Flexible GraphRAG desktop app (Tauri): the React, Vue or Angular UI plus local file browsing",
   "license": "Apache-2.0",
   "scripts": {

@@ -7,6 +7,7 @@ gcs.json
 gen-lang-client.json
 *credentials*.json
 *service-account*.json
+*-sa.json
 
 # Python virtual environments
 venv*/
@@ -33,9 +34,14 @@ dist/
 # Local database directories
 ladybug/
 arcadedb_data/
+/lancedb/
+/lancedb_matrix_test/
+/ladybug_matrix_test/
+/test_chroma_db/
 
 # Runtime data
 uploads/
+/parsing_output/
 logs/
 *.log
 
@@ -47,6 +53,7 @@ htmlcov/
 .coverage
 
 # Editor / OS
+.claude/
 .git/
 .gitignore
 .DS_Store

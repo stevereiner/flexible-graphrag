@@ -1,6 +1,6 @@
 [package]
 name = "flexible-graphrag-desktop"
-version = "0.11.0"
+version = "0.12.0"
 description = "Flexible GraphRAG desktop app"
 license = "Apache-2.0"
 edition = "2021"

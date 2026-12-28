@@ -176,3 +176,15 @@ def test_nonfinite_scores_do_not_corrupt_fusion_or_answer_sources():
 
     sources = asyncio.run(answer_sources([nan_node, good_node]))
     assert [s["name"] for s in sources] == ["space-station.txt", "a.txt"]
+
+
+def test_vector_cutoff_ignores_nonfinite_scores():
+    from retriever_setup import VectorCutoffRetriever
+
+    def node(text, doc_id, score):
+        return NodeWithScore(node=TextNode(text=text, metadata={"doc_id": doc_id}), score=score)
+
+    cut = VectorCutoffRetriever(None, 0.6)._cut
+    for bad in (float("nan"), float("inf")):
+        for nodes in ([node("bad", ALF, bad), node("good", FS, 0.8)], [node("good", FS, 0.8), node("bad", ALF, bad)]):
+            assert [n.text for n in cut(nodes)] == ["good"]

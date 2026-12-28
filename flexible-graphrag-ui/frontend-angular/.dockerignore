@@ -3,3 +3,4 @@ dist
 .git
 *.local
 .env*
+.angular

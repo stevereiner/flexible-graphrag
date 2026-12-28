@@ -29,14 +29,14 @@ class VectorCutoffRetriever(BaseRetriever):
         super().__init__()
 
     def _cut(self, nodes):
-        from scope_filter import node_doc_id
-        top = max((n.score or 0.0 for n in nodes), default=0.0)
+        from scope_filter import finite_score, node_doc_id
+        top = max((finite_score(n.score) for n in nodes), default=0.0)
         if top <= 0:
             return nodes
         best: dict = {}
         for n in nodes:
             d = node_doc_id(n)
-            best[d] = max(best.get(d, 0.0), n.score or 0.0)
+            best[d] = max(best.get(d, 0.0), finite_score(n.score))
         floor = self._min_relative * top
         kept = [n for n in nodes if node_doc_id(n) is None or best[node_doc_id(n)] >= floor]
         if len(kept) < len(nodes):
